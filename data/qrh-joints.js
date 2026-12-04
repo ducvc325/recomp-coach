@@ -29,7 +29,8 @@ export const JOINT_QRH_CATALOG = [
     symptom: "Đau nhói cổ tay khi gập 90 độ chống đẩy dưới sàn hoặc tập Handstand.",
     cause: "Góc duỗi cổ tay quá gắt dưới tải trọng cơ thể.",
     actions: [
-      "Chuyển toàn bộ bài chống đẩy và Wall Handstand sang nắm trên Parallettes 30cm để thẳng trục cổ tay.",
+      "Với chống đẩy: chuyển sang nắm trên Parallettes 30cm để thẳng trục cổ tay.",
+      "Với Handstand: chống trực tiếp trên sàn phẳng, xoay tay mở chữ V 15-20° và kê mép thảm 1-2cm dưới gốc lòng bàn tay (không tập trên Para cao).",
       "Xoay làm nóng cổ tay tối thiểu 60 giây trước buổi tập."
     ],
     affectedTags: ["wrist_load"]
@@ -74,7 +75,7 @@ export const SKILL_TREES = [
     name: "Nhánh Đẩy Dọc & Mở Vai: Handstand",
     tiers: [
       { id: "hs_1", name: "Bậc 1: Pike Hold chân kê ghế 50cm", target: "3 x 30s đẩy vai sát tai" },
-      { id: "hs_2", name: "Bậc 2: Chest-to-Wall Handstand (Góc 75-85°)", target: "3 x 30s gồng Hollow Body trên Parallettes" },
+      { id: "hs_2", name: "Bậc 2: Chest-to-Wall Handstand Chống Sàn (Góc 65-80°)", target: "3 x 30s gồng Hollow Body trên sàn phẳng (kê mép thảm 1-2cm nếu cần)" },
       { id: "hs_3", name: "Bậc 3: Chest-to-Wall Sát Tường + Nhấp chân (Toe Pulls)", target: "4 x 20s tách nhẹ 1 chân tìm điểm thăng bằng" },
       { id: "hs_4", name: "Bậc 4: Freestanding Handstand (Đứng tự do)", target: "Giữ tự do 10-15s an toàn" }
     ]

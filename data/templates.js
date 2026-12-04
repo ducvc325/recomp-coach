@@ -574,8 +574,8 @@ export const PROGRAM_TEMPLATES = [
         exercises: [
           {
             id: "v8_hs",
-            name: "Skill: Chest-to-Wall Handstand (Bụng quay vào tường)",
-            equipment: "parallettes",
+            name: "Skill: Chest-to-Wall Handstand (Chống sàn phẳng)",
+            equipment: "bodyweight",
             trackingType: "timed_hold",
             sets: 3,
             reps: 1,
@@ -589,7 +589,7 @@ export const PROGRAM_TEMPLATES = [
             skillTreeId: "handstand",
             jointTags: ["wrist_load"],
             cues: [
-              "Nắm Parallettes 30cm đặt cách tường 20cm để cổ tay thẳng trục 100%, bước chân lên góc 75-85°, đẩy vai sát tai mở khớp vai dọc."
+              "Chống sàn phẳng (KHÔNG cần Parallettes): Xoay nhẹ 2 tay mở chữ V 15-20° hoặc kê mép thảm dày 1-2cm dưới gốc lòng bàn tay. Bước chân lên tường giữ góc nghiêng an toàn 60-75° (cách tường 50cm), đẩy vai sát tai. Nếu mới tập thấy chóng mặt: thay bằng Pike Hold chống sàn chân kê ghế 50cm."
             ]
           },
           {
