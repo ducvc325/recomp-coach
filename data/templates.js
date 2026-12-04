@@ -26,10 +26,10 @@ export const PROGRAM_TEMPLATES = [
             name: "Weighted Pull-up (Xà đơn đeo tạ)",
             equipment: "belt_backpack",
             trackingType: "weighted_reps",
-            sets: 6,
-            reps: 3,
-            minReps: 3,
-            maxReps: 4,
+            sets: 3,
+            reps: 6,
+            minReps: 4,
+            maxReps: 6,
             weight: 17,
             stepKg: 1,
             maxSafeWeight: 20,
@@ -39,9 +39,9 @@ export const PROGRAM_TEMPLATES = [
             confirmNeeded: 2,
             jointTags: ["vertical_pull"],
             cues: [
-              "Giai đoạn 1: Nắm Monkey Grip, bẻ cong thanh xà, đập cùi chỏ xuống sườn. Xác nhận 2 buổi 6x3 -> 6x4 -> +1kg.",
+              "Giai đoạn 1: Nắm Monkey Grip, bẻ cong thanh xà, đập cùi chỏ xuống sườn. Đủ 3x6 trong 2 buổi -> tự cộng +1kg và lùi về 3x4 (Trần: 20kg).",
               "Giai đoạn 2 (Đỉnh 20kg): Giữ 20kg, dừng tĩnh 1s khi cằm qua xà, rút nghỉ còn 150s (hoặc chuyển Archer Pull-up trên Ring).",
-              "Giai đoạn 3 (Bảo toàn 40+): Duy trì 3 hiệp x 4 reps @ 20kg sắc nét để giữ trọn cơ xô."
+              "Giai đoạn 3 (Bảo toàn 40+): Duy trì 2 hiệp x 6 reps @ 20kg sắc nét để giữ trọn cơ xô."
             ]
           },
           {
