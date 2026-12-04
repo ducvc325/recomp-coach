@@ -1,0 +1,349 @@
+import { PROGRAM_TEMPLATES } from "../data/templates.js";
+import {
+  buildProfileFromTemplate,
+  cloudSignUpOrSignIn,
+  exportProfileJson,
+  loadCloudConfig,
+  saveAppStore,
+  saveCloudConfig,
+  syncWithSupabase
+} from "../sync/storage-sync.js";
+
+function escapeHtml(str) {
+  return String(str ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+function parseNumberList(csvStr) {
+  return String(csvStr || "")
+    .split(/[,\s]+/)
+    .map((s) => Number(s.trim()))
+    .filter((n) => !Number.isNaN(n) && n > 0);
+}
+
+export function renderSettingsView({
+  container,
+  store,
+  profile,
+  onMutateProfile,
+  onFullReload
+}) {
+  const eq = profile.equipmentProfile || {};
+  const cloudCfg = loadCloudConfig();
+  const profileEntries = Object.values(store.profiles);
+
+  container.innerHTML = `
+    <div id="settings-feedback"></div>
+
+    <div class="panel">
+      <div class="panel-header">
+        <h2 class="panel-title">Chuyển Đổi Người Dùng & Giao Diện</h2>
+        <button type="button" class="btn btn-sm" data-action="toggle-theme">
+          Giao diện: ${profile.theme === "light" ? "☀ Sáng" : "🌙 Tối (Tiết kiệm pin)"}
+        </button>
+      </div>
+      <div class="panel-body" style="display:flex;flex-direction:column;gap:12px;">
+        <div class="row-actions">
+          ${profileEntries
+            .map(
+              (p) =>
+                `<button type="button" class="chip-btn ${p.id === store.activeProfileId ? "selected" : ""}" data-action="switch-profile" data-pid="${p.id}">
+                  ${p.id === store.activeProfileId ? "● " : ""}${escapeHtml(p.displayName)}
+                </button>`
+            )
+            .join("")}
+        </div>
+        <div class="form-grid" style="border-top:1px solid var(--border-subtle);padding-top:12px;">
+          <div class="field">
+            <label class="field-label" for="inp-new-prof-name">Tạo thêm hồ sơ người tập mới</label>
+            <input id="inp-new-prof-name" type="text" placeholder="Ví dụ: Bà xã / Anh Minh" />
+          </div>
+          <div class="field">
+            <label class="field-label" for="sel-new-prof-tpl">Chọn giáo án khởi đầu</label>
+            <select id="sel-new-prof-tpl">
+              ${PROGRAM_TEMPLATES.map(
+                (t) => `<option value="${t.id}">${escapeHtml(t.name)}</option>`
+              ).join("")}
+            </select>
+          </div>
+        </div>
+        <div>
+          <button type="button" class="btn btn-primary btn-sm" data-action="create-profile">+ Tạo Hồ Sơ Người Tập</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-header">
+        <h2 class="panel-title">Kho Tạ Cá Nhân Tại Nhà (Tính Lắp Đòn Đối Xứng)</h2>
+      </div>
+      <div class="panel-body" style="display:flex;flex-direction:column;gap:12px;">
+        <div class="form-grid">
+          <div class="field">
+            <label class="field-label" for="inp-eq-fixed">Các cặp Tạ đúc cố định (kg, cách dấu phẩy)</label>
+            <input id="inp-eq-fixed" type="text" value="${(eq.fixedDumbbells || []).join(", ")}" placeholder="Ví dụ: 3, 5" />
+          </div>
+          <div class="field">
+            <label class="field-label" for="inp-eq-kb">Tạ ấm Kettlebell (kg)</label>
+            <input id="inp-eq-kb" type="text" value="${(eq.kettlebells || []).join(", ")}" placeholder="Ví dụ: 12" />
+          </div>
+          <div class="field">
+            <label class="field-label" for="inp-eq-plates">Các bánh tạ của 1 thanh đòn tháo lắp (kg)</label>
+            <input id="inp-eq-plates" type="text" value="${(eq.platesPerHandle || []).join(", ")}" placeholder="Ví dụ: 5, 5, 2, 2" />
+          </div>
+          <div class="field">
+            <label class="field-label" for="inp-eq-bar">Khối lượng vỏ thanh đòn (0 nếu chỉ tính bánh)</label>
+            <input id="inp-eq-bar" type="number" step="0.5" min="0" value="${eq.barWeightKg || 0}" />
+          </div>
+        </div>
+        <div class="row-actions">
+          <label style="display:flex;align-items:center;gap:8px;font-size:13px;cursor:pointer;">
+            <input id="chk-eq-backpack" type="checkbox" style="width:18px;min-height:18px;" ${eq.hasBackpack ? "checked" : ""} />
+            Cho phép dùng Balo đeo bánh tạ lẻ làm cầu nối trung gian (không bị lệch cổ tay)
+          </label>
+        </div>
+        <div class="row-actions">
+          <button type="button" class="btn btn-primary btn-sm" data-action="save-equipment">Lưu Kho Tạ Cá Nhân</button>
+          <button type="button" class="btn btn-sm" data-action="preset-add-15kg">Thử thêm 2 bánh 1.5kg/đòn (4 bánh tổng)</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-header">
+        <h2 class="panel-title">Đồng Bộ Đám Mây Đa Thiết Bị (Supabase + Mã Nhóm)</h2>
+        ${
+          cloudCfg.session
+            ? `<span class="badge badge-pass">Đã đăng nhập: ${escapeHtml(cloudCfg.session.username)}</span>`
+            : `<span class="badge">Đang chạy Offline cục bộ</span>`
+        }
+      </div>
+      <div class="panel-body" style="display:flex;flex-direction:column;gap:12px;">
+        <div style="font-size:13px;color:var(--text-secondary);">
+          Nhập thông tin dự án Supabase miễn phí (1 lần trên thiết bị) để đồng bộ giữa iPhone, Android và Máy tính. Kịch bản tạo bảng nằm sẵn ở file <span class="mono">supabase_schema.sql</span>.
+        </div>
+        <div class="form-grid">
+          <div class="field">
+            <label class="field-label" for="inp-sb-url">Supabase Project URL</label>
+            <input id="inp-sb-url" type="url" value="${escapeHtml(cloudCfg.supabaseUrl)}" placeholder="https://xxxx.supabase.co" />
+          </div>
+          <div class="field">
+            <label class="field-label" for="inp-sb-key">Supabase Anon Public Key</label>
+            <input id="inp-sb-key" type="password" value="${escapeHtml(cloudCfg.supabaseAnonKey)}" placeholder="eyJhbGciOi..." />
+          </div>
+        </div>
+        <div>
+          <button type="button" class="btn btn-sm" data-action="save-sb-keys">Lưu kết nối Supabase</button>
+        </div>
+
+        <div class="form-grid" style="border-top:1px solid var(--border-subtle);padding-top:12px;">
+          <div class="field">
+            <label class="field-label" for="inp-auth-user">Tên tài khoản (không dấu)</label>
+            <input id="inp-auth-user" type="text" value="${escapeHtml(cloudCfg.session ? cloudCfg.session.username : "")}" placeholder="Ví dụ: vuduc39" />
+          </div>
+          <div class="field">
+            <label class="field-label" for="inp-auth-pass">Mật khẩu / Mã PIN (>= 6 ký tự)</label>
+            <input id="inp-auth-pass" type="password" placeholder="••••••" />
+          </div>
+          <div class="field">
+            <label class="field-label" for="inp-auth-group">Mã Nhóm nội bộ (khi Tạo mới)</label>
+            <input id="inp-auth-group" type="text" placeholder="Mặc định: RECOMP2026" />
+          </div>
+        </div>
+        <div class="row-actions">
+          <button type="button" class="btn btn-primary btn-sm" data-action="cloud-signin">Đăng Nhập Đám Mây</button>
+          <button type="button" class="btn btn-sm" data-action="cloud-signup">Đăng Ký Tài Khoản Mới</button>
+          ${
+            cloudCfg.session
+              ? `<button type="button" class="btn btn-sm badge-pass" data-action="cloud-sync-now">↻ Đồng Bộ Ngay</button>
+                 <button type="button" class="btn btn-sm" data-action="cloud-logout">Đăng xuất</button>`
+              : ""
+          }
+        </div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-header">
+        <h2 class="panel-title">Sao Lưu & Khôi Phục Trực Tiếp Bằng File JSON</h2>
+      </div>
+      <div class="panel-body row-actions">
+        <button type="button" class="btn btn-sm" data-action="backup-json">⬇ Tải file Sao lưu (.json)</button>
+        <label class="btn btn-sm" style="cursor:pointer;">
+          ⬆ Khôi phục từ file (.json)
+          <input type="file" id="inp-restore-json" accept=".json" style="display:none;" />
+        </label>
+      </div>
+    </div>
+  `;
+
+  const showFeedback = (type, msg) => {
+    const box = container.querySelector("#settings-feedback");
+    box.innerHTML = `<div class="banner banner-${type}">${escapeHtml(msg)}</div>`;
+  };
+
+  container.querySelector("#inp-restore-json").addEventListener("change", (ev) => {
+    const file = ev.target.files && ev.target.files[0];
+    if (!file) {
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const imported = JSON.parse(String(reader.result));
+        if (!imported.activeProgram || !imported.displayName) {
+          throw new Error("Không đúng định dạng hồ sơ Recomp Coach");
+        }
+        const newId = imported.id || `prof_${Date.now()}`;
+        imported.id = newId;
+        store.profiles[newId] = imported;
+        store.activeProfileId = newId;
+        saveAppStore(store);
+        onFullReload();
+      } catch (err) {
+        showFeedback(
+          "blocked",
+          `[Khôi phục JSON] -> [${err.message}] -> [Chọn đúng file sao lưu .json xuất từ ứng dụng]`
+        );
+      }
+    };
+    reader.readAsText(file);
+  });
+
+  container.addEventListener("click", async (e) => {
+    const btn = e.target.closest("[data-action]");
+    if (!btn) {
+      return;
+    }
+    const action = btn.dataset.action;
+
+    if (action === "toggle-theme") {
+      onMutateProfile((p) => {
+        p.theme = p.theme === "light" ? "dark" : "light";
+      }, true);
+      return;
+    }
+
+    if (action === "switch-profile") {
+      store.activeProfileId = btn.dataset.pid;
+      saveAppStore(store);
+      onFullReload();
+      return;
+    }
+
+    if (action === "create-profile") {
+      const name = container.querySelector("#inp-new-prof-name").value.trim();
+      const tplId = container.querySelector("#sel-new-prof-tpl").value;
+      if (!name) {
+        showFeedback(
+          "blocked",
+          "[Tạo Hồ Sơ] -> [Tên người tập đang để trống] -> [Nhập tên hiển thị trước khi bấm Tạo Hồ Sơ]"
+        );
+        return;
+      }
+      const newId = `prof_${Date.now()}`;
+      store.profiles[newId] = buildProfileFromTemplate(newId, name, tplId);
+      store.activeProfileId = newId;
+      saveAppStore(store);
+      onFullReload();
+      return;
+    }
+
+    if (action === "preset-add-15kg") {
+      container.querySelector("#inp-eq-plates").value = "5, 5, 2, 2, 1.5, 1.5";
+      showFeedback(
+        "info",
+        "Đã điền thử tổ hợp có thêm 2 bánh 1.5kg/đòn (4 bánh tổng) — bấm 'Lưu Kho Tạ Cá Nhân' để áp dụng!"
+      );
+      return;
+    }
+
+    if (action === "save-equipment") {
+      const fixed = parseNumberList(container.querySelector("#inp-eq-fixed").value);
+      const kbs = parseNumberList(container.querySelector("#inp-eq-kb").value);
+      const plates = parseNumberList(container.querySelector("#inp-eq-plates").value);
+      const barKg = Math.max(0, Number(container.querySelector("#inp-eq-bar").value || 0));
+      const hasBp = container.querySelector("#chk-eq-backpack").checked;
+
+      onMutateProfile((p) => {
+        p.equipmentProfile = {
+          fixedDumbbells: fixed,
+          kettlebells: kbs,
+          platesPerHandle: plates,
+          barWeightKg: barKg,
+          hasBackpack: hasBp,
+          maxBackpackKg: 24
+        };
+      }, false);
+      showFeedback("pass", "Đã lưu Kho Tạ Cá Nhân! Gợi ý lắp tạ đối xứng ở màn hình Tập Luyện đã được cập nhật.");
+      return;
+    }
+
+    if (action === "save-sb-keys") {
+      const cfg = loadCloudConfig();
+      cfg.supabaseUrl = container.querySelector("#inp-sb-url").value.trim();
+      cfg.supabaseAnonKey = container.querySelector("#inp-sb-key").value.trim();
+      saveCloudConfig(cfg);
+      showFeedback("pass", "Đã lưu cấu hình kết nối Supabase trên thiết bị này.");
+      return;
+    }
+
+    if (action === "cloud-signin" || action === "cloud-signup") {
+      try {
+        const cfg = loadCloudConfig();
+        cfg.supabaseUrl = container.querySelector("#inp-sb-url").value.trim();
+        cfg.supabaseAnonKey = container.querySelector("#inp-sb-key").value.trim();
+        saveCloudConfig(cfg);
+
+        const username = container.querySelector("#inp-auth-user").value;
+        const password = container.querySelector("#inp-auth-pass").value;
+        const groupCode = container.querySelector("#inp-auth-group").value;
+
+        await cloudSignUpOrSignIn({
+          mode: action === "cloud-signup" ? "signup" : "signin",
+          username,
+          password,
+          groupCode
+        });
+        const syncRes = await syncWithSupabase(store);
+        onFullReload();
+        showFeedback(
+          "pass",
+          `Đăng nhập & đồng bộ thành công (${syncRes.direction === "pulled" ? "Đã tải dữ liệu từ đám mây về máy" : "Đã đẩy hồ sơ hiện tại lên đám mây"}).`
+        );
+      } catch (err) {
+        showFeedback("blocked", err.message);
+      }
+      return;
+    }
+
+    if (action === "cloud-sync-now") {
+      try {
+        const syncRes = await syncWithSupabase(store);
+        onFullReload();
+        showFeedback(
+          "pass",
+          `Đồng bộ hoàn tất lúc ${new Date(syncRes.timestamp).toLocaleTimeString("vi-VN")}.`
+        );
+      } catch (err) {
+        showFeedback("blocked", err.message);
+      }
+      return;
+    }
+
+    if (action === "cloud-logout") {
+      const cfg = loadCloudConfig();
+      cfg.session = null;
+      saveCloudConfig(cfg);
+      onFullReload();
+      return;
+    }
+
+    if (action === "backup-json") {
+      exportProfileJson(profile);
+    }
+  });
+}

@@ -1,0 +1,398 @@
+export function createInitialExerciseState(exercise) {
+  return {
+    weight: Number(exercise.weight || 0),
+    reps: Number(exercise.reps || 1),
+    workSec: Number(exercise.workSec || 0),
+    restSec: Number(exercise.restSec || 60),
+    stageIndex: 0,
+    confirmCount: 0,
+    failCount: 0,
+    maintenanceSets: null
+  };
+}
+
+export function isDeloadWeekActive(program, currentWeek) {
+  return (
+    program.deloadStrategy === "keep_weight_cut_volume" &&
+    Number(program.deloadWeek) > 0 &&
+    Number(currentWeek) === Number(program.deloadWeek)
+  );
+}
+
+export function describeNextProgressionRule(program, day, exercise, savedState, currentWeek) {
+  const state = { ...createInitialExerciseState(exercise), ...(savedState || {}) };
+  if (isDeloadWeekActive(program, currentWeek)) {
+    return "Tuần Deload tự động: Giữ nguyên 100% mức tạ, giảm 1/3 hiệp & reps — khóa tăng/giảm để phục hồi gân khớp.";
+  }
+
+  if (exercise.trackingType === "interval") {
+    return "Nhịp Cardio tự động: Hoàn thành đủ số vòng theo đồng hồ ngắt quãng.";
+  }
+
+  const confirmNeeded = Number(exercise.confirmNeeded || 2);
+  const remainingConfirm = Math.max(1, confirmNeeded - (state.confirmCount || 0));
+
+  if (exercise.trackingType === "emom") {
+    const maxR = Number(exercise.maxReps || state.reps);
+    if (state.reps < maxR) {
+      return `Tự động EMOM: Hoàn thành đủ tất cả các phút thêm ${remainingConfirm} buổi (${state.confirmCount || 0}/${confirmNeeded}) → Tự nâng lên ${state.reps + 1} reps/phút (Trần ${maxR} reps/phút).`;
+    }
+    return `Tự động EMOM: Đã chạm trần ${maxR} reps/phút — giữ duy trì thể lực bền bỉ.`;
+  }
+
+  if (exercise.trackingType === "timed_hold") {
+    const maxSec = Number(exercise.maxWorkSec || state.workSec);
+    if (state.workSec < maxSec) {
+      return `Tự động Giữ tĩnh: Đạt đủ ${state.workSec}s tất cả các hiệp thêm ${remainingConfirm} buổi (${state.confirmCount || 0}/${confirmNeeded}) → Tự cộng lên ${Math.min(maxSec, state.workSec + 5)}s (Trần ${maxSec}s).`;
+    }
+    return `Đã đạt đỉnh ${maxSec}s — sẵn sàng mở khóa bậc Skill tiếp theo trong tab Tiến Độ!`;
+  }
+
+  if (day.workoutStyle === "circuit") {
+    const minRest = Number(day.minCircuitRestSec || 60);
+    const maxReps = Number(exercise.maxReps || state.reps);
+    const step = Number(exercise.stepKg || 0);
+    const maxW = Number(exercise.maxSafeWeight || 0);
+
+    if (state.restSec > minRest) {
+      return `Tự động Circuit: Đạt chuẩn thêm ${remainingConfirm} buổi (${state.confirmCount || 0}/${confirmNeeded}) → Tự rút giờ nghỉ vòng xuống ${Math.max(minRest, state.restSec - 15)}s (ưu tiên giảm nghỉ trước khi tăng tạ).`;
+    }
+    if (state.reps < maxReps) {
+      return `Tự động Circuit: Đã gọn giờ nghỉ (${state.restSec}s) · Đạt chuẩn thêm ${remainingConfirm} buổi → Tự nâng lên ${state.reps + 1} reps/vòng.`;
+    }
+    if (step > 0 && state.weight < maxW) {
+      return `Tự động Circuit: Đã đạt trần ${maxReps} reps · Đạt chuẩn thêm ${remainingConfirm} buổi → Tự cộng tạ lên ${Number((state.weight + step).toFixed(2))}kg (Trần ${maxW}kg).`;
+    }
+    return "Tự động Circuit: Đã chạm đỉnh săn chắc an toàn — giữ duy trì phong độ!";
+  }
+
+  const minReps = Number(exercise.minReps || state.reps);
+  const maxReps = Number(exercise.maxReps || state.reps);
+  const step = Number(exercise.stepKg || 0);
+  const maxW = Number(exercise.maxSafeWeight || 0);
+  const totalStages = Array.isArray(exercise.cues) ? exercise.cues.length : 1;
+  const rirReq = Number(exercise.targetRir ?? 0);
+
+  if (state.stageIndex === 0) {
+    if (state.reps < maxReps) {
+      return `Tự động Tăng tiến: Đạt đủ ${state.reps} reps (RIR≥${rirReq}) thêm ${remainingConfirm} buổi (${state.confirmCount || 0}/${confirmNeeded}) → Tự nâng lên ${state.reps + 1} reps${step > 0 ? ` (Đủ ${maxReps} reps sẽ +${step}kg, trần ${maxW}kg)` : ""}.`;
+    }
+    if (step > 0 && state.weight < maxW) {
+      const nextW = Math.min(maxW, Number((state.weight + step).toFixed(2)));
+      return `Tự động Tăng tạ: Đang ở đỉnh khung ${maxReps} reps · Đạt chuẩn thêm ${remainingConfirm} buổi (${state.confirmCount || 0}/${confirmNeeded}) → Tự cộng +${step}kg lên ${nextW}kg & lùi về ${minReps} reps (Trần an toàn ${maxW}kg).`;
+    }
+    if (totalStages >= 2) {
+      return `Chạm trần tạ ${state.weight}kg: Đạt chuẩn thêm ${remainingConfirm} buổi (${state.confirmCount || 0}/${confirmNeeded}) → Tự mở khóa Giai đoạn 2 (Phá trần 1.5 Reps / B-Stance & rút giờ nghỉ -30s)!`;
+    }
+  } else if (state.stageIndex === 1) {
+    if (state.reps < maxReps) {
+      return `Giai đoạn 2 (Phá trần không tăng kg): Đạt chuẩn thêm ${remainingConfirm} buổi → Tự nâng lên ${state.reps + 1}/${maxReps} reps.`;
+    }
+    if (totalStages >= 3) {
+      return `Đỉnh Giai đoạn 2: Đạt chuẩn thêm ${remainingConfirm} buổi → Tự chuyển sang Giai đoạn 3 (Bảo toàn phong độ 2-3 hiệp)!`;
+    }
+  }
+
+  return "Giai đoạn Bảo Toàn Phong Độ: Giữ nguyên số hiệp & mức tạ chuẩn kỹ thuật.";
+}
+
+export function getEffectivePrescription(program, day, exercise, savedState, currentWeek) {
+  const state = { ...createInitialExerciseState(exercise), ...(savedState || {}) };
+  const isDeload = isDeloadWeekActive(program, currentWeek);
+  const cuesList = Array.isArray(exercise.cues) && exercise.cues.length > 0 ? exercise.cues : [""];
+  const stageIdx = Math.min(state.stageIndex || 0, cuesList.length - 1);
+
+  let baseSets = day.workoutStyle === "circuit"
+    ? Number(day.circuitRounds || exercise.sets || 3)
+    : Number(state.maintenanceSets || exercise.sets || 3);
+  let targetReps = Number(state.reps || exercise.reps || 1);
+  let targetWorkSec = Number(state.workSec || exercise.workSec || 0);
+  let targetRestSec = day.workoutStyle === "circuit"
+    ? Number(state.restSec || day.circuitRestSec || 90)
+    : Number(state.restSec ?? exercise.restSec ?? 60);
+
+  if (isDeload) {
+    baseSets = Math.max(1, Math.round((baseSets * 2) / 3));
+    if (exercise.trackingType === "timed_hold") {
+      targetWorkSec = Math.max(10, Math.round((targetWorkSec * 2) / 3));
+    } else if (exercise.trackingType !== "interval") {
+      targetReps = Math.max(1, Math.round((targetReps * 2) / 3));
+    }
+  }
+
+  return {
+    sets: baseSets,
+    reps: targetReps,
+    weight: Number(state.weight || 0),
+    workSec: targetWorkSec,
+    restSec: targetRestSec,
+    stageIndex: stageIdx,
+    activeCue: cuesList[stageIdx],
+    confirmCount: state.confirmCount || 0,
+    confirmNeeded: Number(exercise.confirmNeeded || 2),
+    isDeload,
+    progressionPreview: describeNextProgressionRule(
+      program,
+      day,
+      exercise,
+      savedState,
+      currentWeek
+    ),
+    atCeiling:
+      Number(exercise.maxSafeWeight || 0) > 0 &&
+      Number(state.weight || 0) >= Number(exercise.maxSafeWeight)
+  };
+}
+
+export function evaluateExerciseProgression({
+  program,
+  day,
+  exercise,
+  savedState,
+  completedSetValues,
+  loggedRir,
+  currentWeek,
+  poorSleepRecent,
+  activeJointAlertIds
+}) {
+  const next = { ...createInitialExerciseState(exercise), ...(savedState || {}) };
+
+  if (isDeloadWeekActive(program, currentWeek)) {
+    return {
+      nextState: next,
+      badgeType: "info",
+      summary: `${exercise.name}: Hoàn thành Tuần Deload — giữ nguyên mốc tạ đỉnh sang chu kỳ mới.`
+    };
+  }
+
+  if (exercise.trackingType === "interval") {
+    const finishedAll = completedSetValues.every((val) => val > 0);
+    return {
+      nextState: next,
+      badgeType: finishedAll ? "pass" : "caution",
+      summary: finishedAll
+        ? `${exercise.name}: Đạt chuẩn Cardio (${completedSetValues.length} vòng).`
+        : `${exercise.name}: Ghi nhận Cardio một phần.`
+    };
+  }
+
+  if (exercise.trackingType === "emom") {
+    const hitEmom =
+      completedSetValues.length > 0 &&
+      completedSetValues.every((v) => Number(v) >= Number(next.reps));
+    if (!hitEmom) {
+      next.confirmCount = 0;
+      return {
+        nextState: next,
+        badgeType: "caution",
+        summary: `${exercise.name}: Chưa đủ toàn bộ các phút EMOM -> Giữ mức ${next.reps} reps/phút.`
+      };
+    }
+    const need = Number(exercise.confirmNeeded || 3);
+    next.confirmCount = (next.confirmCount || 0) + 1;
+    const maxEmomReps = Number(exercise.maxReps || next.reps);
+    if (next.confirmCount >= need && next.reps < maxEmomReps) {
+      next.confirmCount = 0;
+      next.reps += 1;
+      return {
+        nextState: next,
+        badgeType: "pass",
+        summary: `${exercise.name}: Vững ${need} buổi EMOM -> Tự động nâng lên ${next.reps} reps/phút!`
+      };
+    }
+    return {
+      nextState: next,
+      badgeType: "pass",
+      summary:
+        next.reps < maxEmomReps
+          ? `${exercise.name}: Xác nhận EMOM ${next.confirmCount}/${need} buổi.`
+          : `${exercise.name}: Đạt đỉnh EMOM ${maxEmomReps} reps/phút!`
+    };
+  }
+
+  const jointHit = (exercise.jointTags || []).some((tag) =>
+    (activeJointAlertIds || []).includes(tag)
+  );
+  if (jointHit) {
+    next.confirmCount = 0;
+    return {
+      nextState: next,
+      badgeType: "caution",
+      summary: `${exercise.name}: Khớp liên quan đang báo mỏi -> Khóa tăng tải buổi tới để bảo vệ gân.`
+    };
+  }
+
+  const targetVal =
+    exercise.trackingType === "timed_hold" ? next.workSec : next.reps;
+  const hitAllSets =
+    completedSetValues.length > 0 &&
+    completedSetValues.every((v) => Number(v) >= Number(targetVal));
+  const targetRir = Number(exercise.targetRir ?? 0);
+  const actualRir = loggedRir === null || loggedRir === undefined ? targetRir : Number(loggedRir);
+  const cleanRir = actualRir >= targetRir;
+
+  if (hitAllSets && !cleanRir) {
+    return {
+      nextState: next,
+      badgeType: "caution",
+      summary: `${exercise.name}: Đủ số lượng nhưng RIR ${actualRir} thấp hơn chuẩn RIR ${targetRir} -> Giữ nguyên mức hiện tại thêm 1 buổi cho vững form.`
+    };
+  }
+
+  if (!hitAllSets) {
+    next.confirmCount = 0;
+    if (poorSleepRecent) {
+      return {
+        nextState: next,
+        badgeType: "info",
+        summary: `${exercise.name}: Hụt chỉ tiêu do thiếu ngủ (<7h) -> Giữ nguyên mức tạ, không hạ tạ oan.`
+      };
+    }
+    next.failCount = (next.failCount || 0) + 1;
+    const step = Number(exercise.stepKg || 0);
+    if (next.failCount >= 2 && step > 0 && next.weight >= step) {
+      next.failCount = 0;
+      next.weight = Number((next.weight - step).toFixed(2));
+      return {
+        nextState: next,
+        badgeType: "caution",
+        summary: `${exercise.name}: Hụt chỉ tiêu 2 buổi liên tiếp -> Tự động lùi nhẹ ${step}kg (về ${next.weight}kg) để xả mỏi cục bộ.`
+      };
+    }
+    return {
+      nextState: next,
+      badgeType: "caution",
+      summary: `${exercise.name}: Chưa chạm mục tiêu tất cả các hiệp -> Cày lại mức hiện tại buổi sau.`
+    };
+  }
+
+  next.failCount = 0;
+  next.confirmCount = (next.confirmCount || 0) + 1;
+  const confirmNeeded = Number(exercise.confirmNeeded || 2);
+
+  if (next.confirmCount < confirmNeeded) {
+    return {
+      nextState: next,
+      badgeType: "pass",
+      summary: `${exercise.name}: Xác nhận sạch ${next.confirmCount}/${confirmNeeded} buổi — thêm ${confirmNeeded - next.confirmCount} buổi chuẩn nữa sẽ nâng bậc.`
+    };
+  }
+
+  next.confirmCount = 0;
+
+  if (exercise.trackingType === "timed_hold") {
+    const maxSec = Number(exercise.maxWorkSec || next.workSec);
+    if (next.workSec < maxSec) {
+      next.workSec = Math.min(maxSec, next.workSec + 5);
+      return {
+        nextState: next,
+        badgeType: "pass",
+        summary: `${exercise.name}: Đủ ${confirmNeeded} buổi giữ tĩnh vững -> Tăng thời gian giữ lên ${next.workSec}s!`
+      };
+    }
+    return {
+      nextState: next,
+      badgeType: "info",
+      summary: `${exercise.name}: Đã chạm trần giữ tĩnh ${maxSec}s — sẵn sàng mở khóa bậc Skill tiếp theo trong Cây Kỹ Năng!`
+    };
+  }
+
+  if (day.workoutStyle === "circuit") {
+    const minRest = Number(day.minCircuitRestSec || 60);
+    const maxReps = Number(exercise.maxReps || next.reps);
+    const step = Number(exercise.stepKg || 0);
+    const maxW = Number(exercise.maxSafeWeight || 0);
+
+    if (next.restSec > minRest) {
+      next.restSec = Math.max(minRest, next.restSec - 15);
+      return {
+        nextState: next,
+        badgeType: "pass",
+        summary: `${exercise.name}: Tăng tiến Circuit an toàn -> Rút thời gian nghỉ cuối vòng còn ${next.restSec}s (chưa tăng tạ vội).`
+      };
+    }
+    if (next.reps < maxReps) {
+      next.reps += 1;
+      return {
+        nextState: next,
+        badgeType: "pass",
+        summary: `${exercise.name}: Đã gọn giờ nghỉ -> Tăng lên ${next.reps} reps mỗi vòng.`
+      };
+    }
+    if (step > 0 && next.weight < maxW) {
+      next.weight = Math.min(maxW, Number((next.weight + step).toFixed(2)));
+      next.reps = Number(exercise.minReps || next.reps);
+      next.restSec = Number(day.circuitRestSec || 90);
+      return {
+        nextState: next,
+        badgeType: "pass",
+        summary: `${exercise.name}: Hoàn thành trần Reps & Nghỉ -> Nâng tạ lên ${next.weight}kg (lùi về ${next.reps} reps).`
+      };
+    }
+    return {
+      nextState: next,
+      badgeType: "info",
+      summary: `${exercise.name}: Đã đạt đỉnh săn chắc an toàn — duy trì phong độ!`
+    };
+  }
+
+  const minReps = Number(exercise.minReps || next.reps);
+  const maxReps = Number(exercise.maxReps || next.reps);
+  const step = Number(exercise.stepKg || 0);
+  const maxW = Number(exercise.maxSafeWeight || 0);
+  const totalStages = Array.isArray(exercise.cues) ? exercise.cues.length : 1;
+
+  if (next.stageIndex === 0) {
+    if (next.reps < maxReps) {
+      next.reps += 1;
+      return {
+        nextState: next,
+        badgeType: "pass",
+        summary: `${exercise.name}: Đạt chuẩn ${confirmNeeded} buổi -> Nâng mục tiêu lên ${next.reps} reps!`
+      };
+    }
+    if (step > 0 && next.weight < maxW) {
+      next.weight = Math.min(maxW, Number((next.weight + step).toFixed(2)));
+      next.reps = minReps;
+      return {
+        nextState: next,
+        badgeType: "pass",
+        summary: `${exercise.name}: Gân khớp đã sẵn sàng -> Tăng tạ lên ${next.weight}kg (lùi về ${next.reps} reps)!`
+      };
+    }
+    if (totalStages >= 2) {
+      next.stageIndex = 1;
+      next.reps = minReps;
+      next.restSec = Math.max(60, next.restSec - 30);
+      return {
+        nextState: next,
+        badgeType: "info",
+        summary: `${exercise.name}: Chạm trần Max An Toàn (${next.weight}kg) -> Tự động mở khóa Giai đoạn 2 (Phá trần không tăng kg & rút nghỉ còn ${next.restSec}s)!`
+      };
+    }
+  } else if (next.stageIndex === 1) {
+    if (next.reps < maxReps) {
+      next.reps += 1;
+      return {
+        nextState: next,
+        badgeType: "pass",
+        summary: `${exercise.name} [Giai đoạn 2]: Nâng lên ${next.reps} reps!`
+      };
+    }
+    if (totalStages >= 3) {
+      next.stageIndex = 2;
+      next.maintenanceSets = Number(exercise.sets) >= 6 ? 3 : 2;
+      return {
+        nextState: next,
+        badgeType: "info",
+        summary: `${exercise.name}: Chinh phục trọn vẹn Giai đoạn 2 -> Chuyển sang Giai đoạn 3 Bảo Toàn Phong Độ (${next.maintenanceSets} hiệp chất lượng)!`
+      };
+    }
+  }
+
+  return {
+    nextState: next,
+    badgeType: "info",
+    summary: `${exercise.name}: Đang ở đỉnh Bảo Toàn — giữ phong độ chuẩn kỹ thuật!`
+  };
+}

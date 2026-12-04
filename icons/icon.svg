@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192" width="192" height="192">
+  <rect width="192" height="192" rx="24" fill="#0c0e12"/>
+  <rect x="12" y="12" width="168" height="168" rx="16" fill="#13161c" stroke="#38bdf8" stroke-width="4"/>
+  <circle cx="68" cy="76" r="22" fill="none" stroke="#34d399" stroke-width="8"/>
+  <circle cx="124" cy="76" r="22" fill="none" stroke="#34d399" stroke-width="8"/>
+  <line x1="68" y1="30" x2="68" y2="54" stroke="#a6b0bf" stroke-width="6"/>
+  <line x1="124" y1="30" x2="124" y2="54" stroke="#a6b0bf" stroke-width="6"/>
+  <text x="96" y="146" text-anchor="middle" fill="#eceff4" font-family="Segoe UI, Arial, sans-serif" font-size="30" font-weight="700">RECOMP</text>
+</svg>

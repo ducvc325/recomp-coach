@@ -1,0 +1,97 @@
+:root {
+  --bg-canvas: #0c0e12;
+  --bg-panel: #13161c;
+  --bg-elevated: #1a1e26;
+  --bg-interactive-hover: #222731;
+  --bg-backdrop: rgba(12, 14, 18, 0.82);
+
+  --border-subtle: #2d3544;
+  --border-strong: #667287;
+  --border-focus: #38bdf8;
+
+  --text-primary: #eceff4;
+  --text-secondary: #a6b0bf;
+  --text-muted: #8490a3;
+
+  --action-primary: #0369a1;
+  --action-primary-hover: #075985;
+  --action-primary-fg: #f8fafc;
+
+  --state-pass-fg: #34d399;
+  --state-pass-bg: rgba(16, 185, 129, 0.12);
+  --state-pass-border: rgba(52, 211, 153, 0.35);
+
+  --state-caution-fg: #fbbf24;
+  --state-caution-bg: rgba(245, 158, 11, 0.12);
+  --state-caution-border: rgba(251, 191, 36, 0.35);
+
+  --state-blocked-fg: #f87171;
+  --state-blocked-bg: rgba(239, 68, 68, 0.12);
+  --state-blocked-border: rgba(248, 113, 113, 0.4);
+
+  --state-info-fg: #38bdf8;
+  --state-info-bg: rgba(2, 132, 199, 0.12);
+  --state-info-border: rgba(56, 189, 248, 0.35);
+
+  --font-sans: "Segoe UI", -apple-system, BlinkMacSystemFont, Roboto, sans-serif;
+  --font-mono: "Cascadia Mono", "JetBrains Mono", Consolas, monospace;
+
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-6: 24px;
+}
+
+[data-theme="light"] {
+  --bg-canvas: #f1f5f9;
+  --bg-panel: #ffffff;
+  --bg-elevated: #f8fafc;
+  --bg-interactive-hover: #e2e8f0;
+  --bg-backdrop: rgba(15, 23, 42, 0.55);
+
+  --border-subtle: #cbd5e1;
+  --border-strong: #64748b;
+  --border-focus: #0369a1;
+
+  --text-primary: #0f172a;
+  --text-secondary: #334155;
+  --text-muted: #475569;
+
+  --action-primary: #0369a1;
+  --action-primary-hover: #075985;
+  --action-primary-fg: #ffffff;
+
+  --state-pass-fg: #047857;
+  --state-pass-bg: rgba(16, 185, 129, 0.1);
+  --state-pass-border: rgba(4, 120, 87, 0.4);
+
+  --state-caution-fg: #92400e;
+  --state-caution-bg: rgba(245, 158, 11, 0.12);
+  --state-caution-border: rgba(146, 64, 14, 0.4);
+
+  --state-blocked-fg: #b91c1c;
+  --state-blocked-bg: rgba(239, 68, 68, 0.1);
+  --state-blocked-border: rgba(185, 28, 28, 0.4);
+
+  --state-info-fg: #0369a1;
+  --state-info-bg: rgba(2, 132, 199, 0.1);
+  --state-info-border: rgba(3, 105, 161, 0.4);
+}
+
+@media print {
+  :root {
+    --bg-canvas: #ffffff;
+    --bg-panel: #ffffff;
+    --bg-elevated: #f8fafc;
+    --bg-interactive-hover: #f1f5f9;
+    --border-subtle: #cbd5e1;
+    --border-strong: #64748b;
+    --border-focus: #0369a1;
+    --text-primary: #0f172a;
+    --text-secondary: #334155;
+    --text-muted: #475569;
+  }
+}
