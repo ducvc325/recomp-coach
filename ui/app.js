@@ -1,4 +1,8 @@
-import { stopActiveTimer, stopTempoPacemaker } from "../engine/audio-timers.js";
+import {
+  configureAudioPreferences,
+  stopActiveTimer,
+  stopTempoPacemaker
+} from "../engine/audio-timers.js";
 import {
   getActiveProfile,
   loadAppStore,
@@ -32,6 +36,7 @@ function updateTopbar() {
   const profile = getActiveProfile(appStore);
   const cloudCfg = loadCloudConfig();
   applyTheme(profile.theme);
+  configureAudioPreferences(profile.audioSettings);
 
   document.getElementById("hdr-profile-name").textContent = profile.displayName;
   const day =

@@ -43,11 +43,14 @@ export function upgradeProfileBuiltInTemplate(profile) {
       targetEx.name = tplEx.name;
       targetEx.equipment = tplEx.equipment;
       targetEx.trackingType = tplEx.trackingType;
+      targetEx.unilateral = Boolean(tplEx.unilateral);
+      targetEx.switchSideSec = Number(tplEx.switchSideSec || 10);
       targetEx.sets = tplEx.sets;
       targetEx.minReps = tplEx.minReps;
       targetEx.maxReps = tplEx.maxReps;
       targetEx.stepKg = tplEx.stepKg;
       targetEx.maxSafeWeight = tplEx.maxSafeWeight;
+      targetEx.restSec = tplEx.restSec;
       targetEx.confirmNeeded = tplEx.confirmNeeded;
       targetEx.cues = cloneDeep(tplEx.cues);
 
@@ -57,8 +60,13 @@ export function upgradeProfileBuiltInTemplate(profile) {
       const st = profile.exerciseStates[tplEx.id];
       if (!st) {
         profile.exerciseStates[tplEx.id] = createInitialExerciseState(tplEx);
-      } else if (tplEx.id === "v8_wpu" && oldSets === 6 && st.reps < 4) {
-        st.reps = tplEx.reps;
+      } else {
+        if (tplEx.id === "v8_wpu" && oldSets === 6 && st.reps < 4) {
+          st.reps = tplEx.reps;
+        }
+        if ((st.stageIndex || 0) === 0 && tplEx.id === "v8_diamond" && st.restSec < 90) {
+          st.restSec = 90;
+        }
       }
     }
   }
@@ -99,6 +107,12 @@ export function buildProfileFromTemplate(profileId, displayName, templateId) {
     currentDayIndex: Number(program.defaultStartDayIndex || 0),
     exerciseStates,
     equipmentProfile,
+    audioSettings: {
+      melodyStyle: "victory_arp",
+      volumeBoost: 1.35,
+      prepSeconds: 7,
+      transitionSeconds: 75
+    },
     workoutLogs: [],
     bodyMetrics: [],
     dailyHabits: {},

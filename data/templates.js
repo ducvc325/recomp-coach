@@ -1,7 +1,7 @@
 export const PROGRAM_TEMPLATES = [
   {
     id: "recomp_v8_male_39",
-    templateVersion: 13,
+    templateVersion: 14,
     name: "Recomp & Ring Skills V8 (Nam 39+ — Bản chuẩn cá nhân)",
     audience: "Nam 39 tuổi | 170cm - 70kg | Giáo viên | Tăng cơ giảm mỡ, Ring Skills & Bảo vệ cột sống",
     cycleWeeks: 4,
@@ -497,13 +497,13 @@ export const PROGRAM_TEMPLATES = [
             weight: 0,
             stepKg: 2,
             maxSafeWeight: 12,
-            restSec: 60,
+            restSec: 90,
             tempo: "2-0-1-0",
             targetRir: 1,
             confirmNeeded: 2,
             jointTags: ["wrist_load", "horizontal_push"],
             cues: [
-              "Giai đoạn 1: Nếu mỏi cổ tay nắm hẹp trên Parallettes 30cm. Đủ 3x12 trong 2 buổi -> đeo Balo +2kg (trần 12kg).",
+              "Giai đoạn 1: Nếu mỏi cổ tay nắm hẹp trên Parallettes 30cm. Nghỉ 90s chuẩn bài đa khớp. Đủ 3x12 trong 2 buổi -> đeo Balo +2kg (trần 12kg).",
               "Giai đoạn 2 (Phá trần 12kg): Kê chân cao 30cm trên ghế và dừng đáy 1s.",
               "Giai đoạn 3 (Bảo toàn): Duy trì 2 hiệp x 12 reps chuẩn mực."
             ]
@@ -533,9 +533,11 @@ export const PROGRAM_TEMPLATES = [
           },
           {
             id: "v8_sideplank",
-            name: "Side Plank Tĩnh (Mỗi bên)",
+            name: "Side Plank Tĩnh (Từng bên Trái & Phải)",
             equipment: "bodyweight",
             trackingType: "timed_hold",
+            unilateral: true,
+            switchSideSec: 10,
             sets: 3,
             reps: 1,
             workSec: 45,
@@ -547,7 +549,7 @@ export const PROGRAM_TEMPLATES = [
             confirmNeeded: 2,
             jointTags: [],
             cues: [
-              "Giữ thẳng trục cột sống 45s mỗi bên, không nhún vặn hông để bảo vệ đĩa đệm thắt lưng."
+              "Đồng hồ tự động đếm đủ 2 bên mỗi hiệp: Bên Trái 45s -> 10s lật người -> Bên Phải 45s -> Nghỉ 45s. Giữ thẳng trục cột sống, không nhún hông."
             ]
           },
           {
@@ -660,6 +662,7 @@ export const PROGRAM_TEMPLATES = [
   },
   {
     id: "female_38_vip_circuit",
+    templateVersion: 14,
     name: "Độ Dáng & Săn Chắc Toàn Thân VIP (Nữ 38+ — Circuit 30p)",
     audience: "Nữ 38 tuổi | Giáo viên | 1m57 - 54kg | Săn mông đùi, giảm mỡ toàn thân, trị mỏi vai gáy & lưng",
     cycleWeeks: 4,
@@ -1106,9 +1109,11 @@ export const PROGRAM_TEMPLATES = [
           },
           {
             id: "fvip_twist",
-            name: "Vặn Mình Thư Giãn (Spinal Twist - Mỗi bên 60s)",
+            name: "Vặn Mình Thư Giãn (Spinal Twist - Từng bên 60s)",
             equipment: "bodyweight",
             trackingType: "timed_hold",
+            unilateral: true,
+            switchSideSec: 10,
             sets: 2,
             reps: 1,
             workSec: 60,
@@ -1120,7 +1125,7 @@ export const PROGRAM_TEMPLATES = [
             confirmNeeded: 3,
             jointTags: [],
             cues: [
-              "Nằm ngửa co 1 gối vặn sang bên đối diện, dang 2 tay ngang vai, mắt nhìn ngược chiều chân giữ 1 phút mỗi bên."
+              "Đồng hồ đếm đủ Trái 60s -> 10s đổi bên -> Phải 60s. Nằm ngửa co 1 gối vặn sang bên đối diện, dang 2 tay ngang vai, mắt nhìn ngược chiều chân."
             ]
           }
         ]
@@ -1474,9 +1479,11 @@ export const PROGRAM_TEMPLATES = [
           },
           {
             id: "tsm_fig4",
-            name: "Giãn Cơ Hình Lê Figure-4 (Mỗi bên 45s)",
+            name: "Giãn Cơ Hình Lê Figure-4 (Từng bên 45s)",
             equipment: "bodyweight",
             trackingType: "timed_hold",
+            unilateral: true,
+            switchSideSec: 10,
             sets: 2,
             reps: 1,
             workSec: 45,
@@ -1487,7 +1494,7 @@ export const PROGRAM_TEMPLATES = [
             targetRir: 3,
             confirmNeeded: 3,
             jointTags: [],
-            cues: ["Nằm ngửa gác cổ chân phải lên gối trái, ôm đùi trái kéo nhẹ về ngực giải tỏa căng dây thần kinh tọa."]
+            cues: ["Đồng hồ đếm đủ Trái 45s -> 10s đổi chân -> Phải 45s. Nằm ngửa gác cổ chân lên gối đối diện, kéo nhẹ về ngực giải tỏa căng lưng dưới."]
           }
         ]
       }

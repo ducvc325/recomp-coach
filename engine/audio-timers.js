@@ -1,19 +1,60 @@
 let audioCtx = null;
+let masterCompressor = null;
 let wakeLockSentinel = null;
 let activeIntervalId = null;
 let tempoIntervalId = null;
 
-export function unlockAudioAndWakeLock() {
-  const Ctx = window.AudioContext || window.webkitAudioContext;
-  if (Ctx) {
-    if (!audioCtx) {
-      audioCtx = new Ctx();
-    }
-    if (audioCtx.state === "suspended") {
-      audioCtx.resume();
-    }
+let audioPrefs = {
+  melodyStyle: "victory_arp",
+  volumeBoost: 1.25,
+  prepSeconds: 7
+};
+
+export function configureAudioPreferences(prefs) {
+  if (!prefs) {
+    return;
   }
-  if ("wakeLock" in navigator && !wakeLockSentinel) {
+  if (prefs.melodyStyle) {
+    audioPrefs.melodyStyle = prefs.melodyStyle;
+  }
+  if (prefs.volumeBoost !== undefined) {
+    audioPrefs.volumeBoost = Number(prefs.volumeBoost) || 1.25;
+  }
+  if (prefs.prepSeconds !== undefined) {
+    audioPrefs.prepSeconds = Math.max(3, Number(prefs.prepSeconds) || 7);
+  }
+}
+
+// Why: navigator.audioSession="ambient" lets iOS mix cues over YouTube Music without pausing it
+function ensureAudioContextReady() {
+  if ("audioSession" in navigator) {
+    try {
+      navigator.audioSession.type = "ambient";
+    } catch {}
+  }
+  const Ctx = window.AudioContext || window.webkitAudioContext;
+  if (!Ctx) {
+    return null;
+  }
+  if (!audioCtx) {
+    audioCtx = new Ctx();
+    masterCompressor = audioCtx.createDynamicsCompressor();
+    masterCompressor.threshold.setValueAtTime(-14, audioCtx.currentTime);
+    masterCompressor.knee.setValueAtTime(18, audioCtx.currentTime);
+    masterCompressor.ratio.setValueAtTime(6, audioCtx.currentTime);
+    masterCompressor.attack.setValueAtTime(0.003, audioCtx.currentTime);
+    masterCompressor.release.setValueAtTime(0.15, audioCtx.currentTime);
+    masterCompressor.connect(audioCtx.destination);
+  }
+  if (audioCtx.state !== "running") {
+    audioCtx.resume().catch(() => {});
+  }
+  return audioCtx;
+}
+
+export function unlockAudioAndWakeLock() {
+  ensureAudioContextReady();
+  if ("wakeLock" in navigator && !wakeLockSentinel && document.visibilityState === "visible") {
     navigator.wakeLock
       .request("screen")
       .then((sentinel) => {
@@ -26,27 +67,136 @@ export function unlockAudioAndWakeLock() {
   }
 }
 
-export function playTone(freqHz = 660, durationMs = 110, waveType = "sine", gainVal = 0.18) {
-  const Ctx = window.AudioContext || window.webkitAudioContext;
-  if (!Ctx) {
+if (typeof document !== "undefined") {
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible" && audioCtx) {
+      ensureAudioContextReady();
+      unlockAudioAndWakeLock();
+    }
+  });
+}
+
+function scheduleNote(ctx, freqHz, startOffsetSec, durationSec, waveType = "triangle", baseGain = 0.36) {
+  const startTime = ctx.currentTime + startOffsetSec;
+  const peakGain = Math.min(0.95, baseGain * audioPrefs.volumeBoost);
+
+  const oscMain = ctx.createOscillator();
+  const oscHarmonic = ctx.createOscillator();
+  const noteGain = ctx.createGain();
+
+  oscMain.type = waveType;
+  oscMain.frequency.setValueAtTime(freqHz, startTime);
+
+  oscHarmonic.type = "sine";
+  oscHarmonic.frequency.setValueAtTime(freqHz * 2, startTime);
+
+  const harmGain = ctx.createGain();
+  harmGain.gain.setValueAtTime(0.35, startTime);
+
+  noteGain.gain.setValueAtTime(0.001, startTime);
+  noteGain.gain.linearRampToValueAtTime(peakGain, startTime + 0.018);
+  noteGain.gain.exponentialRampToValueAtTime(0.001, startTime + durationSec);
+
+  oscMain.connect(noteGain);
+  oscHarmonic.connect(harmGain);
+  harmGain.connect(noteGain);
+  noteGain.connect(masterCompressor || ctx.destination);
+
+  oscMain.start(startTime);
+  oscHarmonic.start(startTime);
+  oscMain.stop(startTime + durationSec + 0.02);
+  oscHarmonic.stop(startTime + durationSec + 0.02);
+}
+
+export function playTone(freqHz = 660, durationMs = 130, waveType = "triangle", gainVal = 0.3) {
+  const ctx = ensureAudioContextReady();
+  if (!ctx) {
     return;
   }
-  if (!audioCtx) {
-    audioCtx = new Ctx();
+  scheduleNote(ctx, freqHz, 0, durationMs / 1000, waveType, gainVal);
+}
+
+export function playMusicalCue(cueType = "complete") {
+  const ctx = ensureAudioContextReady();
+  if (!ctx) {
+    return;
   }
-  if (audioCtx.state === "suspended") {
-    audioCtx.resume();
+  const style = audioPrefs.melodyStyle || "victory_arp";
+
+  if (cueType === "countdown") {
+    scheduleNote(ctx, style === "boxing_bell" ? 740 : 659.25, 0, 0.12, "triangle", 0.32);
+    return;
   }
-  const osc = audioCtx.createOscillator();
-  const gain = audioCtx.createGain();
-  osc.type = waveType;
-  osc.frequency.setValueAtTime(freqHz, audioCtx.currentTime);
-  gain.gain.setValueAtTime(gainVal, audioCtx.currentTime);
-  gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + durationMs / 1000);
-  osc.connect(gain);
-  gain.connect(audioCtx.destination);
-  osc.start();
-  osc.stop(audioCtx.currentTime + durationMs / 1000);
+
+  if (cueType === "switch_side") {
+    const switchNotes = [
+      { f: 783.99, t: 0, d: 0.18 },
+      { f: 659.25, t: 0.2, d: 0.18 },
+      { f: 880.0, t: 0.4, d: 0.34 }
+    ];
+    for (const n of switchNotes) {
+      scheduleNote(ctx, n.f, n.t, n.d, "triangle", 0.42);
+    }
+    return;
+  }
+
+  if (cueType === "start_work") {
+    if (style === "boxing_bell") {
+      scheduleNote(ctx, 880, 0, 0.45, "sawtooth", 0.34);
+      scheduleNote(ctx, 1318.5, 0, 0.45, "triangle", 0.34);
+      scheduleNote(ctx, 880, 0.24, 0.55, "sawtooth", 0.38);
+      return;
+    }
+    if (style === "zen_chime") {
+      scheduleNote(ctx, 523.25, 0, 0.45, "sine", 0.38);
+      scheduleNote(ctx, 783.99, 0.22, 0.65, "sine", 0.4);
+      return;
+    }
+    const startArp = [
+      { f: 523.25, t: 0, d: 0.16 },
+      { f: 659.25, t: 0.15, d: 0.16 },
+      { f: 783.99, t: 0.3, d: 0.18 },
+      { f: 1046.5, t: 0.46, d: 0.45 }
+    ];
+    for (const n of startArp) {
+      scheduleNote(ctx, n.f, n.t, n.d, "triangle", 0.42);
+    }
+    return;
+  }
+
+  if (style === "boxing_bell") {
+    const bellHits = [0, 0.28, 0.56];
+    for (const t of bellHits) {
+      scheduleNote(ctx, 932.33, t, 0.42, "sawtooth", 0.36);
+      scheduleNote(ctx, 1396.91, t, 0.45, "triangle", 0.36);
+    }
+    return;
+  }
+
+  if (style === "zen_chime") {
+    const zenNotes = [
+      { f: 587.33, t: 0, d: 0.5 },
+      { f: 739.99, t: 0.28, d: 0.5 },
+      { f: 880.0, t: 0.56, d: 0.55 },
+      { f: 1174.66, t: 0.86, d: 0.9 }
+    ];
+    for (const n of zenNotes) {
+      scheduleNote(ctx, n.f, n.t, n.d, "sine", 0.4);
+    }
+    return;
+  }
+
+  const victoryMelody = [
+    { f: 523.25, t: 0.0, d: 0.18 },
+    { f: 659.25, t: 0.18, d: 0.18 },
+    { f: 783.99, t: 0.36, d: 0.18 },
+    { f: 659.25, t: 0.56, d: 0.16 },
+    { f: 783.99, t: 0.74, d: 0.2 },
+    { f: 1046.5, t: 0.96, d: 0.65 }
+  ];
+  for (const n of victoryMelody) {
+    scheduleNote(ctx, n.f, n.t, n.d, "triangle", 0.44);
+  }
 }
 
 export function stopActiveTimer() {
@@ -86,17 +236,17 @@ export function startTempoPacemaker(tempoStr, onTick) {
 
   const timeline = [];
   for (let i = spec.eccentric; i >= 1; i -= 1) {
-    timeline.push({ label: `HẠ CHẬM (${i}s)`, freq: 420, dur: 95 });
+    timeline.push({ label: `HẠ CHẬM (${i}s)`, freq: 440, dur: 115 });
   }
   for (let i = spec.bottomPause; i >= 1; i -= 1) {
-    timeline.push({ label: `DỪNG ĐÁY (${i}s)`, freq: 520, dur: 95 });
+    timeline.push({ label: `DỪNG ĐÁY (${i}s)`, freq: 554.37, dur: 115 });
   }
   const concSteps = Math.max(1, spec.concentric);
   for (let i = concSteps; i >= 1; i -= 1) {
-    timeline.push({ label: "PHÁT LỰC LÊN!", freq: 880, dur: 150 });
+    timeline.push({ label: "PHÁT LỰC LÊN!", freq: 880, dur: 180 });
   }
   for (let i = spec.topHold; i >= 1; i -= 1) {
-    timeline.push({ label: `SIẾT ĐỈNH (${i}s)`, freq: 680, dur: 110 });
+    timeline.push({ label: `SIẾT ĐỈNH (${i}s)`, freq: 659.25, dur: 130 });
   }
 
   let stepIdx = 0;
@@ -104,7 +254,7 @@ export function startTempoPacemaker(tempoStr, onTick) {
 
   const fire = () => {
     const item = timeline[stepIdx];
-    playTone(item.freq, item.dur, "triangle", 0.22);
+    playTone(item.freq, item.dur, "triangle", 0.36);
     onTick({ phaseLabel: item.label, repCount });
     stepIdx += 1;
     if (stepIdx >= timeline.length) {
@@ -118,30 +268,31 @@ export function startTempoPacemaker(tempoStr, onTick) {
   return true;
 }
 
-export function startRestCountdown(initialSeconds, onUpdate, onDone) {
+export function startRestCountdown(initialSeconds, customLabel, onUpdate, onDone) {
   stopActiveTimer();
   unlockAudioAndWakeLock();
+  const titleLabel = customLabel || "Nghỉ phục hồi";
   let remaining = Math.max(1, Math.round(initialSeconds));
   const controller = {
     adjust(deltaSec) {
       remaining = Math.max(1, remaining + deltaSec);
-      onUpdate({ mode: "rest", label: "Nghỉ phục hồi", remaining, round: 1, totalRounds: 1 }, controller);
+      onUpdate({ mode: "rest", label: titleLabel, remaining, round: 1, totalRounds: 1 }, controller);
     }
   };
-  onUpdate({ mode: "rest", label: "Nghỉ phục hồi", remaining, round: 1, totalRounds: 1 }, controller);
+  onUpdate({ mode: "rest", label: titleLabel, remaining, round: 1, totalRounds: 1 }, controller);
 
   activeIntervalId = setInterval(() => {
     remaining -= 1;
     if (remaining === 3 || remaining === 2 || remaining === 1) {
-      playTone(540, 80, "sine", 0.15);
+      playMusicalCue("countdown");
     }
     if (remaining <= 0) {
       stopActiveTimer();
-      playTone(920, 260, "triangle", 0.28);
+      playMusicalCue("complete");
       onDone();
       return;
     }
-    onUpdate({ mode: "rest", label: "Nghỉ phục hồi", remaining, round: 1, totalRounds: 1 }, controller);
+    onUpdate({ mode: "rest", label: titleLabel, remaining, round: 1, totalRounds: 1 }, controller);
   }, 1000);
 
   return controller;
@@ -151,6 +302,8 @@ export function startAutoSequenceTimer({
   rounds,
   workSec,
   restSec,
+  unilateral = false,
+  switchSideSec = 10,
   title,
   onRoundWorkComplete,
   onUpdate,
@@ -161,12 +314,31 @@ export function startAutoSequenceTimer({
 
   let phase = "prep";
   let currentRound = 1;
-  let remaining = 3;
+  let remaining = audioPrefs.prepSeconds || 7;
 
-  playTone(520, 90, "sine", 0.16);
+  const formatLabel = () => {
+    if (phase === "prep") {
+      return `${title} — Chuẩn bị vào tư thế (${unilateral ? "BÊN TRÁI · " : ""}Hiệp 1/${rounds})`;
+    }
+    if (phase === "work_left") {
+      return `${title}: BÊN TRÁI — Hiệp ${currentRound}/${rounds}`;
+    }
+    if (phase === "switch_side") {
+      return `${title}: ĐỔI SANG BÊN PHẢI — Hiệp ${currentRound}/${rounds}`;
+    }
+    if (phase === "work_right") {
+      return `${title}: BÊN PHẢI — Hiệp ${currentRound}/${rounds}`;
+    }
+    if (phase === "work") {
+      return `${title}: THỰC HIỆN — Hiệp ${currentRound}/${rounds}`;
+    }
+    return `${title}: NGHỈ GIỮA HIỆP — Chờ hiệp ${currentRound + 1}/${rounds}`;
+  };
+
+  playMusicalCue("countdown");
   onUpdate({
     mode: "sequence",
-    label: `${title} — Chuẩn bị vào hiệp 1`,
+    label: formatLabel(),
     remaining,
     round: currentRound,
     totalRounds: rounds
@@ -177,17 +349,11 @@ export function startAutoSequenceTimer({
 
     if (remaining > 0) {
       if (remaining <= 3) {
-        playTone(520, 75, "sine", 0.14);
+        playMusicalCue("countdown");
       }
-      const phaseText =
-        phase === "prep"
-          ? `Chuẩn bị hiệp ${currentRound}/${rounds}`
-          : phase === "work"
-          ? `THỰC HIỆN — Hiệp ${currentRound}/${rounds}`
-          : `NGHỈ — Chờ hiệp ${currentRound + 1}/${rounds}`;
       onUpdate({
         mode: "sequence",
-        label: `${title}: ${phaseText}`,
+        label: formatLabel(),
         remaining,
         round: currentRound,
         totalRounds: rounds
@@ -196,12 +362,12 @@ export function startAutoSequenceTimer({
     }
 
     if (phase === "prep") {
-      phase = "work";
+      phase = unilateral ? "work_left" : "work";
       remaining = workSec;
-      playTone(880, 220, "triangle", 0.26);
+      playMusicalCue("start_work");
       onUpdate({
         mode: "sequence",
-        label: `${title}: THỰC HIỆN — Hiệp ${currentRound}/${rounds}`,
+        label: formatLabel(),
         remaining,
         round: currentRound,
         totalRounds: rounds
@@ -209,35 +375,63 @@ export function startAutoSequenceTimer({
       return;
     }
 
-    if (phase === "work") {
+    if (phase === "work_left") {
+      phase = "switch_side";
+      remaining = Math.max(5, switchSideSec || 10);
+      playMusicalCue("switch_side");
+      onUpdate({
+        mode: "sequence",
+        label: formatLabel(),
+        remaining,
+        round: currentRound,
+        totalRounds: rounds
+      });
+      return;
+    }
+
+    if (phase === "switch_side") {
+      phase = "work_right";
+      remaining = workSec;
+      playMusicalCue("start_work");
+      onUpdate({
+        mode: "sequence",
+        label: formatLabel(),
+        remaining,
+        round: currentRound,
+        totalRounds: rounds
+      });
+      return;
+    }
+
+    if (phase === "work" || phase === "work_right") {
       if (onRoundWorkComplete) {
         onRoundWorkComplete(currentRound - 1);
       }
       if (currentRound >= rounds) {
         stopActiveTimer();
-        playTone(980, 320, "triangle", 0.3);
+        playMusicalCue("complete");
         onAllComplete();
         return;
       }
       if (restSec > 0) {
         phase = "rest";
         remaining = restSec;
-        playTone(440, 200, "sine", 0.22);
+        playMusicalCue("complete");
         onUpdate({
           mode: "sequence",
-          label: `${title}: NGHỈ — Chờ hiệp ${currentRound + 1}/${rounds}`,
+          label: formatLabel(),
           remaining,
           round: currentRound,
           totalRounds: rounds
         });
       } else {
         currentRound += 1;
-        phase = "work";
+        phase = unilateral ? "work_left" : "work";
         remaining = workSec;
-        playTone(880, 220, "triangle", 0.26);
+        playMusicalCue("start_work");
         onUpdate({
           mode: "sequence",
-          label: `${title}: THỰC HIỆN — Hiệp ${currentRound}/${rounds}`,
+          label: formatLabel(),
           remaining,
           round: currentRound,
           totalRounds: rounds
@@ -248,12 +442,12 @@ export function startAutoSequenceTimer({
 
     if (phase === "rest") {
       currentRound += 1;
-      phase = "work";
+      phase = unilateral ? "work_left" : "work";
       remaining = workSec;
-      playTone(880, 220, "triangle", 0.26);
+      playMusicalCue("start_work");
       onUpdate({
         mode: "sequence",
-        label: `${title}: THỰC HIỆN — Hiệp ${currentRound}/${rounds}`,
+        label: formatLabel(),
         remaining,
         round: currentRound,
         totalRounds: rounds

@@ -1,4 +1,5 @@
 import { PROGRAM_TEMPLATES } from "../data/templates.js";
+import { configureAudioPreferences, playMusicalCue } from "../engine/audio-timers.js";
 import {
   buildProfileFromTemplate,
   cloudSignUpOrSignIn,
@@ -32,6 +33,12 @@ export function renderSettingsView({
   onFullReload
 }) {
   const eq = profile.equipmentProfile || {};
+  const audio = profile.audioSettings || {
+    melodyStyle: "victory_arp",
+    volumeBoost: 1.35,
+    prepSeconds: 7,
+    transitionSeconds: 75
+  };
   const cloudCfg = loadCloudConfig();
   const profileEntries = Object.values(store.profiles);
 
@@ -72,6 +79,47 @@ export function renderSettingsView({
         </div>
         <div>
           <button type="button" class="btn btn-primary btn-sm" data-action="create-profile">+ Tạo Hồ Sơ Người Tập</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-header">
+        <h2 class="panel-title">Nhạc Chuông Tính Giờ & Chuyển Bài (Chạy Cùng YouTube Music)</h2>
+      </div>
+      <div class="panel-body" style="display:flex;flex-direction:column;gap:12px;">
+        <div style="font-size:13px;color:var(--text-secondary);">
+          Hệ thống dùng kênh trộn <span class="mono">ambient</span> để phát giai điệu nhạc chuông chồng lên trên <strong>YouTube Music / Spotify</strong> mà không làm tắt nhạc nền.
+        </div>
+        <div class="form-grid">
+          <div class="field">
+            <label class="field-label" for="sel-melody-style">Kiểu giai điệu báo hiệp</label>
+            <select id="sel-melody-style">
+              <option value="victory_arp" ${audio.melodyStyle === "victory_arp" ? "selected" : ""}>Giai điệu Thể thao Hào hứng (6 nốt)</option>
+              <option value="boxing_bell" ${audio.melodyStyle === "boxing_bell" ? "selected" : ""}>Chuông Võ đài Boxing (Rõ nhất khi mở nhạc to)</option>
+              <option value="zen_chime" ${audio.melodyStyle === "zen_chime" ? "selected" : ""}>Hòa âm Chuông Thiền / Yoga êm ái</option>
+            </select>
+          </div>
+          <div class="field">
+            <label class="field-label" for="sel-vol-boost">Độ lớn vượt nhạc nền</label>
+            <select id="sel-vol-boost">
+              <option value="1" ${Number(audio.volumeBoost) === 1 ? "selected" : ""}>Vừa phải (100%)</option>
+              <option value="1.35" ${Number(audio.volumeBoost) === 1.35 ? "selected" : ""}>Rõ xuyên nhạc nền (135% - Khuyên dùng)</option>
+              <option value="1.75" ${Number(audio.volumeBoost) === 1.75 ? "selected" : ""}>Cực đại (175%)</option>
+            </select>
+          </div>
+          <div class="field">
+            <label class="field-label" for="inp-prep-sec">Giây chuẩn bị vào tư thế đầu bài</label>
+            <input id="inp-prep-sec" type="number" min="3" max="30" value="${audio.prepSeconds ?? 7}" />
+          </div>
+          <div class="field">
+            <label class="field-label" for="inp-trans-sec">Giây nghỉ chuyển sang bài mới</label>
+            <input id="inp-trans-sec" type="number" min="0" max="300" value="${audio.transitionSeconds ?? 75}" />
+          </div>
+        </div>
+        <div class="row-actions">
+          <button type="button" class="btn btn-primary btn-sm" data-action="save-audio-prefs">Lưu Cài Đặt Âm Thanh & Giờ Chuyển</button>
+          <button type="button" class="btn btn-sm" data-action="test-melody">🎵 Nghe thử giai điệu ngay</button>
         </div>
       </div>
     </div>
@@ -231,6 +279,30 @@ export function renderSettingsView({
       onMutateProfile((p) => {
         p.theme = p.theme === "light" ? "dark" : "light";
       }, true);
+      return;
+    }
+
+    if (action === "test-melody") {
+      const style = container.querySelector("#sel-melody-style").value;
+      const boost = Number(container.querySelector("#sel-vol-boost").value || 1.35);
+      configureAudioPreferences({ melodyStyle: style, volumeBoost: boost });
+      playMusicalCue("complete");
+      return;
+    }
+
+    if (action === "save-audio-prefs") {
+      const nextAudio = {
+        melodyStyle: container.querySelector("#sel-melody-style").value,
+        volumeBoost: Number(container.querySelector("#sel-vol-boost").value || 1.35),
+        prepSeconds: Math.max(3, Number(container.querySelector("#inp-prep-sec").value || 7)),
+        transitionSeconds: Math.max(0, Number(container.querySelector("#inp-trans-sec").value ?? 75))
+      };
+      configureAudioPreferences(nextAudio);
+      onMutateProfile((p) => {
+        p.audioSettings = nextAudio;
+      }, false);
+      playMusicalCue("start_work");
+      showFeedback("pass", "Đã lưu giai điệu nhạc chuông và thời gian chuyển bài!");
       return;
     }
 

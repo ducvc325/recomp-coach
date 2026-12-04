@@ -418,6 +418,12 @@ function openExerciseEditorModal({ slot, existing, onSave }) {
           </div>
         </div>
         <div class="field">
+          <label style="display:flex;align-items:center;gap:8px;font-size:13px;cursor:pointer;">
+            <input id="m-ex-unilateral" type="checkbox" style="width:18px;min-height:18px;" ${ex.unilateral ? "checked" : ""} />
+            Bài đếm giờ Từng Bên (Tự đếm Bên Trái → 10s đổi bên → Bên Phải cho mỗi hiệp, ví dụ Side Plank)
+          </label>
+        </div>
+        <div class="field">
           <label class="field-label" for="m-ex-cue">Ghi chú kỹ thuật (mỗi giai đoạn 1 dòng)</label>
           <textarea id="m-ex-cue" rows="3">${escapeHtml((ex.cues || [""]).join("\n"))}</textarea>
         </div>
@@ -451,6 +457,8 @@ function openExerciseEditorModal({ slot, existing, onSave }) {
       ...ex,
       name,
       trackingType: slot.querySelector("#m-ex-type").value,
+      unilateral: slot.querySelector("#m-ex-unilateral").checked,
+      switchSideSec: 10,
       equipment: slot.querySelector("#m-ex-eq").value,
       sets: Math.max(1, Number(slot.querySelector("#m-ex-sets").value || 3)),
       reps: repsVal,

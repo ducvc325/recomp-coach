@@ -235,7 +235,7 @@ export function renderWorkoutView({
         ex.trackingType === "interval" ||
         ex.trackingType === "timed_hold"
           ? `<button type="button" class="btn btn-sm btn-primary" data-action="run-auto-timer" data-ex-id="${ex.id}">
-              ▶ Chạy đồng hồ tự động (${presc.sets} hiệp)
+              ▶ ${ex.unilateral ? `Tự động 2 Bên (${presc.sets} hiệp × Trái/Phải)` : `Chạy đồng hồ tự động (${presc.sets} hiệp)`}
             </button>`
           : "";
 
@@ -546,7 +546,8 @@ export function renderWorkoutView({
 
     if (action === "run-auto-timer") {
       const exId = btn.dataset.exId;
-      const ex = day.exercises.find((item) => item.id === exId);
+      const exIdx = day.exercises.findIndex((item) => item.id === exId);
+      const ex = day.exercises[exIdx];
       const presc = getEffectivePrescription(
         program,
         day,
@@ -559,11 +560,16 @@ export function renderWorkoutView({
         ex.trackingType === "timed_hold" ? presc.workSec : Number(ex.workSec || 40);
       const restSec =
         ex.trackingType === "emom" ? 0 : Number(ex.restSec ?? presc.restSec ?? 20);
+      const transitionSec = Number(
+        (profile.audioSettings && profile.audioSettings.transitionSeconds) || 75
+      );
 
       startAutoSequenceTimer({
         rounds: presc.sets,
         workSec,
         restSec,
+        unilateral: Boolean(ex.unilateral),
+        switchSideSec: Number(ex.switchSideSec || 10),
         title: ex.name,
         onRoundWorkComplete(roundZeroIdx) {
           const targetNum =
@@ -579,7 +585,17 @@ export function renderWorkoutView({
           onShowTimerDock(timerState, null);
         },
         onAllComplete() {
-          onClearTimerDock();
+          const nextEx = day.exercises[exIdx + 1];
+          if (nextEx && transitionSec > 0) {
+            startRestCountdown(
+              transitionSec,
+              `Chuyển bài → ${nextEx.name}`,
+              (st, ctrl) => onShowTimerDock(st, ctrl),
+              () => onClearTimerDock()
+            );
+          } else {
+            onClearTimerDock();
+          }
           onUpdateDraft(sessionDraft);
         }
       });
@@ -619,23 +635,46 @@ export function renderWorkoutView({
       sessionDraft.exerciseProgress[exId][setIdx] = nextVal;
 
       if (cur === null && nextVal !== null) {
+        const transitionSec = Number(
+          (profile.audioSettings && profile.audioSettings.transitionSeconds) || 75
+        );
+        const allSetsDone = sessionDraft.exerciseProgress[exId].every(
+          (val) => val !== null && val > 0
+        );
+        const nextEx = day.exercises[exIdx + 1];
+
         if (isCircuit) {
           const isLastExInCircuit = exIdx === day.exercises.length - 1;
           if (!isLastExInCircuit) {
             sessionDraft.activeCircuitPointer = { round: setIdx, exIdx: exIdx + 1 };
+            startRestCountdown(
+              15,
+              `Chuyển tư thế → ${nextEx.name}`,
+              (st, ctrl) => onShowTimerDock(st, ctrl),
+              () => onClearTimerDock()
+            );
           } else {
             sessionDraft.activeCircuitPointer = { round: setIdx + 1, exIdx: 0 };
             if (presc.restSec > 0) {
               startRestCountdown(
                 presc.restSec,
-                (st, ctrl) => onShowTimerDock({ ...st, label: `Nghỉ cuối vòng ${setIdx + 1}` }, ctrl),
+                `Nghỉ cuối vòng ${setIdx + 1}`,
+                (st, ctrl) => onShowTimerDock(st, ctrl),
                 () => onClearTimerDock()
               );
             }
           }
+        } else if (allSetsDone && nextEx && transitionSec > 0) {
+          startRestCountdown(
+            Math.max(transitionSec, presc.restSec || 0),
+            `Chuyển bài → ${nextEx.name}`,
+            (st, ctrl) => onShowTimerDock(st, ctrl),
+            () => onClearTimerDock()
+          );
         } else if (presc.restSec > 0) {
           startRestCountdown(
             presc.restSec,
+            `Nghỉ hiệp ${setIdx + 1} · ${ex.name}`,
             (st, ctrl) => onShowTimerDock(st, ctrl),
             () => onClearTimerDock()
           );
