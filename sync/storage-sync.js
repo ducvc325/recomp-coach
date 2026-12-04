@@ -4,6 +4,8 @@ import { createInitialExerciseState } from "../engine/progression.js";
 
 const STORAGE_ROOT_KEY = "recomp_coach_multi_store_v1";
 const CLOUD_CONFIG_KEY = "recomp_coach_cloud_cfg_v1";
+export const DEFAULT_SUPABASE_URL = "https://yudolgzcrxdkyqdqihwm.supabase.co";
+export const DEFAULT_SUPABASE_PUBLISHABLE_KEY = "sb_publishable_UAUvtIB_nVM7qn3J8PHeUg_5UdiLQxW";
 
 export function cloneDeep(obj) {
   return JSON.parse(JSON.stringify(obj));
@@ -119,18 +121,24 @@ export function updateActiveProfile(store, mutatorFn) {
 }
 
 export function loadCloudConfig() {
+  const defaults = {
+    supabaseUrl: DEFAULT_SUPABASE_URL,
+    supabaseAnonKey: DEFAULT_SUPABASE_PUBLISHABLE_KEY,
+    session: null
+  };
   const raw = localStorage.getItem(CLOUD_CONFIG_KEY);
   if (!raw) {
-    return {
-      supabaseUrl: "",
-      supabaseAnonKey: "",
-      session: null
-    };
+    return defaults;
   }
   try {
-    return JSON.parse(raw);
+    const parsed = JSON.parse(raw);
+    return {
+      supabaseUrl: parsed.supabaseUrl || DEFAULT_SUPABASE_URL,
+      supabaseAnonKey: parsed.supabaseAnonKey || DEFAULT_SUPABASE_PUBLISHABLE_KEY,
+      session: parsed.session || null
+    };
   } catch {
-    return { supabaseUrl: "", supabaseAnonKey: "", session: null };
+    return defaults;
   }
 }
 

@@ -123,34 +123,21 @@ export function renderSettingsView({
       </div>
       <div class="panel-body" style="display:flex;flex-direction:column;gap:12px;">
         <div style="font-size:13px;color:var(--text-secondary);">
-          Nhập thông tin dự án Supabase miễn phí (1 lần trên thiết bị) để đồng bộ giữa iPhone, Android và Máy tính. Kịch bản tạo bảng nằm sẵn ở file <span class="mono">supabase_schema.sql</span>.
-        </div>
-        <div class="form-grid">
-          <div class="field">
-            <label class="field-label" for="inp-sb-url">Supabase Project URL</label>
-            <input id="inp-sb-url" type="url" value="${escapeHtml(cloudCfg.supabaseUrl)}" placeholder="https://xxxx.supabase.co" />
-          </div>
-          <div class="field">
-            <label class="field-label" for="inp-sb-key">Supabase Anon Public Key</label>
-            <input id="inp-sb-key" type="password" value="${escapeHtml(cloudCfg.supabaseAnonKey)}" placeholder="eyJhbGciOi..." />
-          </div>
-        </div>
-        <div>
-          <button type="button" class="btn btn-sm" data-action="save-sb-keys">Lưu kết nối Supabase</button>
+          Máy chủ đám mây Supabase (Singapore) đã được cấu hình sẵn. Bạn chỉ cần nhập <strong>Tên tài khoản + Mật khẩu/PIN + Mã Nhóm</strong> để đăng ký hoặc đăng nhập đồng bộ trên iPhone, Android và Máy tính.
         </div>
 
-        <div class="form-grid" style="border-top:1px solid var(--border-subtle);padding-top:12px;">
+        <div class="form-grid">
           <div class="field">
             <label class="field-label" for="inp-auth-user">Tên tài khoản (không dấu)</label>
-            <input id="inp-auth-user" type="text" value="${escapeHtml(cloudCfg.session ? cloudCfg.session.username : "")}" placeholder="Ví dụ: vuduc39" />
+            <input id="inp-auth-user" type="text" value="${escapeHtml(cloudCfg.session ? cloudCfg.session.username : "")}" placeholder="Ví dụ: vuduc39 hoặc huong38" />
           </div>
           <div class="field">
             <label class="field-label" for="inp-auth-pass">Mật khẩu / Mã PIN (>= 6 ký tự)</label>
             <input id="inp-auth-pass" type="password" placeholder="••••••" />
           </div>
           <div class="field">
-            <label class="field-label" for="inp-auth-group">Mã Nhóm nội bộ (khi Tạo mới)</label>
-            <input id="inp-auth-group" type="text" placeholder="Mặc định: RECOMP2026" />
+            <label class="field-label" for="inp-auth-group">Mã Nhóm nội bộ (chỉ cần khi Đăng ký mới)</label>
+            <input id="inp-auth-group" type="password" placeholder="Nhập Mã Nhóm nội bộ" />
           </div>
         </div>
         <div class="row-actions">
@@ -163,6 +150,23 @@ export function renderSettingsView({
               : ""
           }
         </div>
+
+        <details style="border-top:1px solid var(--border-subtle);padding-top:10px;font-size:13px;">
+          <summary style="cursor:pointer;color:var(--text-secondary);font-weight:600;">Cấu hình máy chủ Supabase nâng cao (Đã kết nối sẵn)</summary>
+          <div class="form-grid" style="margin-top:10px;">
+            <div class="field">
+              <label class="field-label" for="inp-sb-url">Supabase Project URL</label>
+              <input id="inp-sb-url" type="url" value="${escapeHtml(cloudCfg.supabaseUrl)}" />
+            </div>
+            <div class="field">
+              <label class="field-label" for="inp-sb-key">Supabase Publishable Key</label>
+              <input id="inp-sb-key" type="password" value="${escapeHtml(cloudCfg.supabaseAnonKey)}" />
+            </div>
+          </div>
+          <div style="margin-top:10px;">
+            <button type="button" class="btn btn-sm" data-action="save-sb-keys">Lưu máy chủ tùy chỉnh</button>
+          </div>
+        </details>
       </div>
     </div>
 
