@@ -247,13 +247,15 @@ export function renderWorkoutView({
         ex.trackingType !== "interval" && ex.trackingType !== "emom"
           ? `<div class="rir-bar">
               <span class="rir-label">RIR thực tế (Chuẩn RIR ${ex.targetRir ?? 1}):</span>
-              ${[0, 1, 2, 3]
-                .map((r) => {
-                  const sel = Number(sessionDraft.rirSelections[ex.id]) === r ? "selected" : "";
-                  const txt = r === 3 ? "3+" : String(r);
-                  return `<button type="button" class="chip-btn tabular ${sel}" data-action="pick-rir" data-ex-id="${ex.id}" data-rir="${r}">RIR ${txt}</button>`;
-                })
-                .join("")}
+              <div class="rir-chips">
+                ${[0, 1, 2, 3]
+                  .map((r) => {
+                    const sel = Number(sessionDraft.rirSelections[ex.id]) === r ? "selected" : "";
+                    const txt = r === 3 ? "3+" : String(r);
+                    return `<button type="button" class="chip-btn tabular ${sel}" data-action="pick-rir" data-ex-id="${ex.id}" data-rir="${r}">RIR ${txt}</button>`;
+                  })
+                  .join("")}
+              </div>
             </div>`
           : "";
 

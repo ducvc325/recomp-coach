@@ -229,10 +229,21 @@ input[type="number"],
 
 .rir-bar {
   display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  flex-wrap: wrap;
+  flex-direction: column;
+  gap: var(--space-1);
   padding-top: var(--space-1);
+}
+
+.rir-chips {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+
+.rir-chips .chip-btn {
+  padding: var(--space-1) var(--space-2);
+  text-align: center;
+  white-space: nowrap;
 }
 
 .rir-label {
