@@ -7,8 +7,64 @@ const CLOUD_CONFIG_KEY = "recomp_coach_cloud_cfg_v1";
 export const DEFAULT_SUPABASE_URL = "https://yudolgzcrxdkyqdqihwm.supabase.co";
 export const DEFAULT_SUPABASE_PUBLISHABLE_KEY = "sb_publishable_UAUvtIB_nVM7qn3J8PHeUg_5UdiLQxW";
 
+let activeRefreshPromise = null;
+
 export function cloneDeep(obj) {
   return JSON.parse(JSON.stringify(obj));
+}
+
+export function upgradeProfileBuiltInTemplate(profile) {
+  if (!profile || !profile.activeProgram) {
+    return false;
+  }
+  const tpl = PROGRAM_TEMPLATES.find((t) => t.id === profile.activeProgram.id);
+  if (!tpl || !tpl.templateVersion) {
+    return false;
+  }
+  const curVer = Number(profile.activeProgram.templateVersion || 0);
+  if (curVer >= tpl.templateVersion) {
+    return false;
+  }
+
+  profile.activeProgram.templateVersion = tpl.templateVersion;
+  profile.activeProgram.warmup = cloneDeep(tpl.warmup || profile.activeProgram.warmup);
+
+  for (const tplDay of tpl.days) {
+    const targetDay = (profile.activeProgram.days || []).find((d) => d.id === tplDay.id);
+    if (!targetDay) {
+      continue;
+    }
+    for (const tplEx of tplDay.exercises) {
+      const targetEx = (targetDay.exercises || []).find((e) => e.id === tplEx.id);
+      if (!targetEx) {
+        continue;
+      }
+      const oldSets = targetEx.sets;
+      targetEx.name = tplEx.name;
+      targetEx.equipment = tplEx.equipment;
+      targetEx.trackingType = tplEx.trackingType;
+      targetEx.sets = tplEx.sets;
+      targetEx.minReps = tplEx.minReps;
+      targetEx.maxReps = tplEx.maxReps;
+      targetEx.stepKg = tplEx.stepKg;
+      targetEx.maxSafeWeight = tplEx.maxSafeWeight;
+      targetEx.confirmNeeded = tplEx.confirmNeeded;
+      targetEx.cues = cloneDeep(tplEx.cues);
+
+      if (!profile.exerciseStates) {
+        profile.exerciseStates = {};
+      }
+      const st = profile.exerciseStates[tplEx.id];
+      if (!st) {
+        profile.exerciseStates[tplEx.id] = createInitialExerciseState(tplEx);
+      } else if (tplEx.id === "v8_wpu" && oldSets === 6 && st.reps < 4) {
+        st.reps = tplEx.reps;
+      }
+    }
+  }
+  profile.updatedAt = new Date().toISOString();
+  profile.pendingSync = true;
+  return true;
 }
 
 export function buildProfileFromTemplate(profileId, displayName, templateId) {
@@ -94,6 +150,19 @@ export function loadAppStore() {
     if (!parsed.profiles[parsed.activeProfileId]) {
       parsed.activeProfileId = Object.keys(parsed.profiles)[0];
     }
+    let upgradedAny = false;
+    for (const prof of Object.values(parsed.profiles)) {
+      if (upgradeProfileBuiltInTemplate(prof)) {
+        upgradedAny = true;
+      }
+    }
+    if (upgradedAny) {
+      saveAppStore(parsed);
+      const activeProf = parsed.profiles[parsed.activeProfileId];
+      if (activeProf) {
+        pushCloudSnapshotQuietly(activeProf);
+      }
+    }
     return parsed;
   } catch (err) {
     throw new Error(
@@ -162,10 +231,75 @@ function normalizeUsernameToEmail(username) {
 function validateCloudSetup(cfg) {
   if (!cfg.supabaseUrl || !cfg.supabaseAnonKey) {
     throw new Error(
-      "[Đồng bộ Supabase] -> [Chưa cấu hình URL hoặc Anon Key] -> [Nhập Supabase Project URL và Anon Key ở mục Đám mây trước khi đăng nhập]"
+      "[Đồng bộ Supabase] -> [Chưa cấu hình URL hoặc Publishable Key] -> [Mở Cấu hình nâng cao ở mục Cài Đặt để kiểm tra]"
     );
   }
   return cfg.supabaseUrl.replace(/\/+$/, "");
+}
+
+async function refreshCloudSessionToken(cfg) {
+  if (!cfg.session || !cfg.session.refreshToken) {
+    cfg.session = null;
+    saveCloudConfig(cfg);
+    throw new Error(
+      "[Phiên đám mây hết hạn] -> [Thiếu Refresh Token làm mới tự động] -> [Đăng nhập lại 1 lần ở mục Cài Đặt]"
+    );
+  }
+
+  if (activeRefreshPromise) {
+    return activeRefreshPromise;
+  }
+
+  const baseUrl = validateCloudSetup(cfg);
+  activeRefreshPromise = (async () => {
+    try {
+      const res = await fetch(`${baseUrl}/auth/v1/token?grant_type=refresh_token`, {
+        method: "POST",
+        headers: {
+          apikey: cfg.supabaseAnonKey,
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify({ refresh_token: cfg.session.refreshToken })
+      });
+
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.access_token) {
+        cfg.session = null;
+        saveCloudConfig(cfg);
+        throw new Error(
+          "[Phiên đám mây hết hạn] -> [Phiên đăng nhập cũ đã hết hiệu lực] -> [Nhập lại mật khẩu bấm Đăng Nhập Đám Mây 1 lần]"
+        );
+      }
+
+      const expiresInSec = Number(data.expires_in || 3600);
+      cfg.session = {
+        accessToken: data.access_token,
+        refreshToken: data.refresh_token || cfg.session.refreshToken,
+        expiresAt: Date.now() + expiresInSec * 1000,
+        userId: (data.user && data.user.id) || cfg.session.userId,
+        username: cfg.session.username
+      };
+      saveCloudConfig(cfg);
+      return cfg;
+    } finally {
+      activeRefreshPromise = null;
+    }
+  })();
+
+  return activeRefreshPromise;
+}
+
+async function ensureValidCloudSession() {
+  const cfg = loadCloudConfig();
+  if (!cfg.supabaseUrl || !cfg.supabaseAnonKey || !cfg.session) {
+    throw new Error(
+      "[Đồng bộ Đám mây] -> [Chưa có phiên đăng nhập hoạt động] -> [Đăng nhập tài khoản ở mục Cài Đặt trước khi đồng bộ]"
+    );
+  }
+  if (!cfg.session.expiresAt || Date.now() >= cfg.session.expiresAt - 120000) {
+    return refreshCloudSessionToken(cfg);
+  }
+  return cfg;
 }
 
 export async function cloudSignUpOrSignIn({ mode, username, password, groupCode }) {
@@ -209,11 +343,15 @@ export async function cloudSignUpOrSignIn({ mode, username, password, groupCode 
   if (!res.ok) {
     const reason = data.msg || data.error_description || data.message || `HTTP ${res.status}`;
     throw new Error(
-      `[Xác thực Supabase] -> [${reason}] -> [Kiểm tra lại Tên tài khoản, Mật khẩu/PIN, Mã Nhóm nội bộ và tắt Confirm Email trên Supabase]`
+      `[Xác thực Supabase] -> [${reason}] -> [Kiểm tra lại Tên tài khoản, Mật khẩu/PIN và Mã Nhóm nội bộ]`
     );
   }
 
   const accessToken = data.access_token || (data.session && data.session.access_token);
+  const refreshToken = data.refresh_token || (data.session && data.session.refresh_token) || "";
+  const expiresInSec = Number(
+    data.expires_in || (data.session && data.session.expires_in) || 3600
+  );
   const userObj = data.user || (data.session && data.session.user);
   if (!accessToken || !userObj) {
     throw new Error(
@@ -223,7 +361,8 @@ export async function cloudSignUpOrSignIn({ mode, username, password, groupCode 
 
   cfg.session = {
     accessToken,
-    refreshToken: data.refresh_token || "",
+    refreshToken,
+    expiresAt: Date.now() + expiresInSec * 1000,
     userId: userObj.id,
     username: clean
   };
@@ -231,37 +370,43 @@ export async function cloudSignUpOrSignIn({ mode, username, password, groupCode 
   return cfg.session;
 }
 
-export async function syncWithSupabase(store) {
-  const cfg = loadCloudConfig();
-  if (!cfg.supabaseUrl || !cfg.supabaseAnonKey || !cfg.session) {
-    throw new Error(
-      "[Đồng bộ Đám mây] -> [Chưa có phiên đăng nhập hoạt động] -> [Đăng nhập tài khoản ở mục Đám mây trước khi đồng bộ]"
-    );
+async function fetchWithAutoRefresh(urlFactory, optionsFactory) {
+  let cfg = await ensureValidCloudSession();
+  let res = await fetch(urlFactory(cfg), optionsFactory(cfg));
+  if (res.status === 401 && cfg.session && cfg.session.refreshToken) {
+    cfg = await refreshCloudSessionToken(cfg);
+    res = await fetch(urlFactory(cfg), optionsFactory(cfg));
   }
+  return { res, cfg };
+}
 
-  const baseUrl = cfg.supabaseUrl.replace(/\/+$/, "");
-  const headers = {
-    apikey: cfg.supabaseAnonKey,
-    Authorization: `Bearer ${cfg.session.accessToken}`,
-    "Content-Type": "application/json"
-  };
-
-  const getRes = await fetch(
-    `${baseUrl}/rest/v1/user_snapshots?user_id=eq.${cfg.session.userId}&select=payload,updated_at`,
-    { method: "GET", headers }
+export async function syncWithSupabase(store) {
+  const { res: getRes, cfg } = await fetchWithAutoRefresh(
+    (c) =>
+      `${c.supabaseUrl.replace(/\/+$/, "")}/rest/v1/user_snapshots?user_id=eq.${c.session.userId}&select=payload,updated_at`,
+    (c) => ({
+      method: "GET",
+      headers: {
+        apikey: c.supabaseAnonKey,
+        Authorization: `Bearer ${c.session.accessToken}`,
+        "Content-Type": "application/json"
+      }
+    })
   );
 
   if (!getRes.ok) {
     throw new Error(
-      `[Tải dữ liệu Supabase] -> [HTTP ${getRes.status}] -> [Kiểm tra đã chạy file supabase_schema.sql hoặc đăng nhập lại]`
+      `[Tải dữ liệu Supabase] -> [HTTP ${getRes.status}] -> [Đăng xuất rồi đăng nhập lại ở mục Cài Đặt]`
     );
   }
 
   const rows = await getRes.json();
   const localProfile = getActiveProfile(store);
+  upgradeProfileBuiltInTemplate(localProfile);
 
   if (rows.length > 0 && rows[0].payload && rows[0].payload.id) {
     const remotePayload = rows[0].payload;
+    upgradeProfileBuiltInTemplate(remotePayload);
     const remoteTime = new Date(rows[0].updated_at || remotePayload.updatedAt || 0).getTime();
     const localTime = new Date(localProfile.updatedAt || 0).getTime();
 
@@ -277,23 +422,28 @@ export async function syncWithSupabase(store) {
   const cleanPayload = cloneDeep(localProfile);
   cleanPayload.pendingSync = false;
 
-  const upsertRes = await fetch(`${baseUrl}/rest/v1/user_snapshots`, {
-    method: "POST",
-    headers: {
-      ...headers,
-      Prefer: "resolution=merge-duplicates"
-    },
-    body: JSON.stringify({
-      user_id: cfg.session.userId,
-      username: cfg.session.username,
-      payload: cleanPayload,
-      updated_at: new Date().toISOString()
+  const { res: upsertRes } = await fetchWithAutoRefresh(
+    (c) => `${c.supabaseUrl.replace(/\/+$/, "")}/rest/v1/user_snapshots`,
+    (c) => ({
+      method: "POST",
+      headers: {
+        apikey: c.supabaseAnonKey,
+        Authorization: `Bearer ${c.session.accessToken}`,
+        "Content-Type": "application/json",
+        Prefer: "resolution=merge-duplicates"
+      },
+      body: JSON.stringify({
+        user_id: c.session.userId,
+        username: c.session.username,
+        payload: cleanPayload,
+        updated_at: new Date().toISOString()
+      })
     })
-  });
+  );
 
   if (!upsertRes.ok) {
     throw new Error(
-      `[Đẩy dữ liệu Supabase] -> [HTTP ${upsertRes.status}] -> [Kiểm tra kết nối mạng hoặc quyền RLS bảng user_snapshots]`
+      `[Đẩy dữ liệu Supabase] -> [HTTP ${upsertRes.status}] -> [Kiểm tra kết nối mạng hoặc thử lại]`
     );
   }
 
@@ -307,26 +457,28 @@ export function pushCloudSnapshotQuietly(profile) {
   if (!cfg.supabaseUrl || !cfg.supabaseAnonKey || !cfg.session || !navigator.onLine) {
     return;
   }
-  const baseUrl = cfg.supabaseUrl.replace(/\/+$/, "");
   const cleanPayload = cloneDeep(profile);
   cleanPayload.pendingSync = false;
 
-  fetch(`${baseUrl}/rest/v1/user_snapshots`, {
-    method: "POST",
-    headers: {
-      apikey: cfg.supabaseAnonKey,
-      Authorization: `Bearer ${cfg.session.accessToken}`,
-      "Content-Type": "application/json",
-      Prefer: "resolution=merge-duplicates"
-    },
-    body: JSON.stringify({
-      user_id: cfg.session.userId,
-      username: cfg.session.username,
-      payload: cleanPayload,
-      updated_at: new Date().toISOString()
+  fetchWithAutoRefresh(
+    (c) => `${c.supabaseUrl.replace(/\/+$/, "")}/rest/v1/user_snapshots`,
+    (c) => ({
+      method: "POST",
+      headers: {
+        apikey: c.supabaseAnonKey,
+        Authorization: `Bearer ${c.session.accessToken}`,
+        "Content-Type": "application/json",
+        Prefer: "resolution=merge-duplicates"
+      },
+      body: JSON.stringify({
+        user_id: c.session.userId,
+        username: c.session.username,
+        payload: cleanPayload,
+        updated_at: new Date().toISOString()
+      })
     })
-  })
-    .then((res) => {
+  )
+    .then(({ res }) => {
       if (res.ok) {
         profile.pendingSync = false;
       }

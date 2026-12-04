@@ -1,4 +1,4 @@
-const CACHE_NAME = "recomp-coach-v12";
+const CACHE_NAME = "recomp-coach-v13";
 const CORE_ASSETS = [
   "./",
   "./index.html",
@@ -24,7 +24,7 @@ self.addEventListener("install", (event) => {
     caches.open(CACHE_NAME).then((cache) =>
       Promise.all(
         CORE_ASSETS.map((url) =>
-          fetch(new Request(url, { cache: "no-cache" }))
+          fetch(new Request(url, { cache: "reload" }))
             .then((res) => (res.ok ? cache.put(url, res) : null))
             .catch(() => null)
         )
@@ -56,6 +56,6 @@ self.addEventListener("fetch", (event) => {
         }
         return res;
       })
-      .catch(() => caches.match(event.request))
+      .catch(() => caches.match(event.request, { ignoreSearch: true }))
   );
 });
