@@ -1,3 +1,8 @@
+import {
+  resolveNextBuildableWeight,
+  resolvePrevBuildableWeight
+} from "./plates.js";
+
 export function createInitialExerciseState(exercise) {
   return {
     weight: Number(exercise.weight || 0),
@@ -19,7 +24,14 @@ export function isDeloadWeekActive(program, currentWeek) {
   );
 }
 
-export function describeNextProgressionRule(program, day, exercise, savedState, currentWeek) {
+export function describeNextProgressionRule(
+  program,
+  day,
+  exercise,
+  savedState,
+  currentWeek,
+  equipmentProfile
+) {
   const state = { ...createInitialExerciseState(exercise), ...(savedState || {}) };
   if (isDeloadWeekActive(program, currentWeek)) {
     return "Tuần Deload tự động: Giữ nguyên 100% mức tạ, giảm 1/3 hiệp & reps — khóa tăng/giảm để phục hồi gân khớp.";
@@ -48,10 +60,15 @@ export function describeNextProgressionRule(program, day, exercise, savedState, 
     return `Đã đạt đỉnh ${maxSec}s — sẵn sàng mở khóa bậc Skill tiếp theo trong tab Tiến Độ!`;
   }
 
+  const nextBuildableW = resolveNextBuildableWeight(
+    exercise,
+    state.weight,
+    equipmentProfile
+  );
+
   if (day.workoutStyle === "circuit") {
     const minRest = Number(day.minCircuitRestSec || 60);
     const maxReps = Number(exercise.maxReps || state.reps);
-    const step = Number(exercise.stepKg || 0);
     const maxW = Number(exercise.maxSafeWeight || 0);
 
     if (state.restSec > minRest) {
@@ -60,29 +77,33 @@ export function describeNextProgressionRule(program, day, exercise, savedState, 
     if (state.reps < maxReps) {
       return `Tự động Circuit: Đã gọn giờ nghỉ (${state.restSec}s) · Đạt chuẩn thêm ${remainingConfirm} buổi → Tự nâng lên ${state.reps + 1} reps/vòng.`;
     }
-    if (step > 0 && state.weight < maxW) {
-      return `Tự động Circuit: Đã đạt trần ${maxReps} reps · Đạt chuẩn thêm ${remainingConfirm} buổi → Tự cộng tạ lên ${Number((state.weight + step).toFixed(2))}kg (Trần ${maxW}kg).`;
+    if (nextBuildableW !== null) {
+      return `Tự động Circuit: Đã đạt trần ${maxReps} reps · Đạt chuẩn thêm ${remainingConfirm} buổi → Tự nâng lên mức tạ lắp được tiếp theo ${nextBuildableW}kg (Trần ${maxW}kg).`;
     }
-    return "Tự động Circuit: Đã chạm đỉnh săn chắc an toàn — giữ duy trì phong độ!";
+    return "Tự động Circuit: Đã chạm đỉnh tạ lắp được trong kho cá nhân — giữ duy trì phong độ!";
   }
 
   const minReps = Number(exercise.minReps || state.reps);
   const maxReps = Number(exercise.maxReps || state.reps);
-  const step = Number(exercise.stepKg || 0);
   const maxW = Number(exercise.maxSafeWeight || 0);
   const totalStages = Array.isArray(exercise.cues) ? exercise.cues.length : 1;
   const rirReq = Number(exercise.targetRir ?? 0);
 
   if (state.stageIndex === 0) {
     if (state.reps < maxReps) {
-      return `Tự động Tăng tiến: Đạt đủ ${state.reps} reps (RIR≥${rirReq}) thêm ${remainingConfirm} buổi (${state.confirmCount || 0}/${confirmNeeded}) → Tự nâng lên ${state.reps + 1} reps${step > 0 ? ` (Đủ ${maxReps} reps sẽ +${step}kg, trần ${maxW}kg)` : ""}.`;
+      const weightNote =
+        nextBuildableW !== null
+          ? ` (Đủ ${maxReps} reps sẽ lên mức cân xứng tiếp theo: ${nextBuildableW}kg)`
+          : maxW > 0
+          ? " (Đã kịch mức tạ đối xứng lắp được trong kho cá nhân)"
+          : "";
+      return `Tự động Tăng tiến: Đạt đủ ${state.reps} reps (RIR≥${rirReq}) thêm ${remainingConfirm} buổi (${state.confirmCount || 0}/${confirmNeeded}) → Tự nâng lên ${state.reps + 1} reps${weightNote}.`;
     }
-    if (step > 0 && state.weight < maxW) {
-      const nextW = Math.min(maxW, Number((state.weight + step).toFixed(2)));
-      return `Tự động Tăng tạ: Đang ở đỉnh khung ${maxReps} reps · Đạt chuẩn thêm ${remainingConfirm} buổi (${state.confirmCount || 0}/${confirmNeeded}) → Tự cộng +${step}kg lên ${nextW}kg & lùi về ${minReps} reps (Trần an toàn ${maxW}kg).`;
+    if (nextBuildableW !== null) {
+      return `Tự động Tăng tạ: Đang ở đỉnh khung ${maxReps} reps · Đạt chuẩn thêm ${remainingConfirm} buổi (${state.confirmCount || 0}/${confirmNeeded}) → Tự nâng lên mức đối xứng ${nextBuildableW}kg & lùi về ${minReps} reps (Trần ${maxW}kg).`;
     }
     if (totalStages >= 2) {
-      return `Chạm trần tạ ${state.weight}kg: Đạt chuẩn thêm ${remainingConfirm} buổi (${state.confirmCount || 0}/${confirmNeeded}) → Tự mở khóa Giai đoạn 2 (Phá trần 1.5 Reps / B-Stance & rút giờ nghỉ -30s)!`;
+      return `Kịch mức tạ đối xứng lắp được (${state.weight}kg): Đạt chuẩn thêm ${remainingConfirm} buổi (${state.confirmCount || 0}/${confirmNeeded}) → Tự mở khóa Giai đoạn 2 (Phá trần không cần tăng kg)!`;
     }
   } else if (state.stageIndex === 1) {
     if (state.reps < maxReps) {
@@ -93,14 +114,26 @@ export function describeNextProgressionRule(program, day, exercise, savedState, 
     }
   }
 
-  return "Giai đoạn Bảo Toàn Phong Độ: Giữ nguyên số hiệp & mức tạ chuẩn kỹ thuật.";
+  return `Đỉnh mức tạ lắp được trong kho cá nhân (${state.weight}kg) — giữ duy trì kỹ thuật sắc nét!`;
 }
 
-export function getEffectivePrescription(program, day, exercise, savedState, currentWeek) {
+export function getEffectivePrescription(
+  program,
+  day,
+  exercise,
+  savedState,
+  currentWeek,
+  equipmentProfile
+) {
   const state = { ...createInitialExerciseState(exercise), ...(savedState || {}) };
   const isDeload = isDeloadWeekActive(program, currentWeek);
   const cuesList = Array.isArray(exercise.cues) && exercise.cues.length > 0 ? exercise.cues : [""];
   const stageIdx = Math.min(state.stageIndex || 0, cuesList.length - 1);
+  const nextBuildableW = resolveNextBuildableWeight(
+    exercise,
+    state.weight,
+    equipmentProfile
+  );
 
   let baseSets = day.workoutStyle === "circuit"
     ? Number(day.circuitRounds || exercise.sets || 3)
@@ -136,11 +169,11 @@ export function getEffectivePrescription(program, day, exercise, savedState, cur
       day,
       exercise,
       savedState,
-      currentWeek
+      currentWeek,
+      equipmentProfile
     ),
     atCeiling:
-      Number(exercise.maxSafeWeight || 0) > 0 &&
-      Number(state.weight || 0) >= Number(exercise.maxSafeWeight)
+      Number(exercise.maxSafeWeight || 0) > 0 && nextBuildableW === null
   };
 }
 
@@ -153,7 +186,8 @@ export function evaluateExerciseProgression({
   loggedRir,
   currentWeek,
   poorSleepRecent,
-  activeJointAlertIds
+  activeJointAlertIds,
+  equipmentProfile
 }) {
   const next = { ...createInitialExerciseState(exercise), ...(savedState || {}) };
 
@@ -249,14 +283,14 @@ export function evaluateExerciseProgression({
       };
     }
     next.failCount = (next.failCount || 0) + 1;
-    const step = Number(exercise.stepKg || 0);
-    if (next.failCount >= 2 && step > 0 && next.weight >= step) {
+    const prevW = resolvePrevBuildableWeight(exercise, next.weight, equipmentProfile);
+    if (next.failCount >= 2 && next.weight > 0 && prevW < next.weight) {
       next.failCount = 0;
-      next.weight = Number((next.weight - step).toFixed(2));
+      next.weight = prevW;
       return {
         nextState: next,
         badgeType: "caution",
-        summary: `${exercise.name}: Hụt chỉ tiêu 2 buổi liên tiếp -> Tự động lùi nhẹ ${step}kg (về ${next.weight}kg) để xả mỏi cục bộ.`
+        summary: `${exercise.name}: Hụt chỉ tiêu 2 buổi liên tiếp -> Tự động lùi về mức tạ đối xứng liền trước (${next.weight}kg) để xả mỏi cục bộ.`
       };
     }
     return {
@@ -297,11 +331,15 @@ export function evaluateExerciseProgression({
     };
   }
 
+  const nextBuildableW = resolveNextBuildableWeight(
+    exercise,
+    next.weight,
+    equipmentProfile
+  );
+
   if (day.workoutStyle === "circuit") {
     const minRest = Number(day.minCircuitRestSec || 60);
     const maxReps = Number(exercise.maxReps || next.reps);
-    const step = Number(exercise.stepKg || 0);
-    const maxW = Number(exercise.maxSafeWeight || 0);
 
     if (next.restSec > minRest) {
       next.restSec = Math.max(minRest, next.restSec - 15);
@@ -319,27 +357,25 @@ export function evaluateExerciseProgression({
         summary: `${exercise.name}: Đã gọn giờ nghỉ -> Tăng lên ${next.reps} reps mỗi vòng.`
       };
     }
-    if (step > 0 && next.weight < maxW) {
-      next.weight = Math.min(maxW, Number((next.weight + step).toFixed(2)));
+    if (nextBuildableW !== null) {
+      next.weight = nextBuildableW;
       next.reps = Number(exercise.minReps || next.reps);
       next.restSec = Number(day.circuitRestSec || 90);
       return {
         nextState: next,
         badgeType: "pass",
-        summary: `${exercise.name}: Hoàn thành trần Reps & Nghỉ -> Nâng tạ lên ${next.weight}kg (lùi về ${next.reps} reps).`
+        summary: `${exercise.name}: Hoàn thành trần Reps & Nghỉ -> Nâng lên mức tạ lắp được ${next.weight}kg (lùi về ${next.reps} reps).`
       };
     }
     return {
       nextState: next,
       badgeType: "info",
-      summary: `${exercise.name}: Đã đạt đỉnh săn chắc an toàn — duy trì phong độ!`
+      summary: `${exercise.name}: Đã đạt đỉnh tạ lắp được trong kho cá nhân — duy trì phong độ!`
     };
   }
 
   const minReps = Number(exercise.minReps || next.reps);
   const maxReps = Number(exercise.maxReps || next.reps);
-  const step = Number(exercise.stepKg || 0);
-  const maxW = Number(exercise.maxSafeWeight || 0);
   const totalStages = Array.isArray(exercise.cues) ? exercise.cues.length : 1;
 
   if (next.stageIndex === 0) {
@@ -351,13 +387,13 @@ export function evaluateExerciseProgression({
         summary: `${exercise.name}: Đạt chuẩn ${confirmNeeded} buổi -> Nâng mục tiêu lên ${next.reps} reps!`
       };
     }
-    if (step > 0 && next.weight < maxW) {
-      next.weight = Math.min(maxW, Number((next.weight + step).toFixed(2)));
+    if (nextBuildableW !== null) {
+      next.weight = nextBuildableW;
       next.reps = minReps;
       return {
         nextState: next,
         badgeType: "pass",
-        summary: `${exercise.name}: Gân khớp đã sẵn sàng -> Tăng tạ lên ${next.weight}kg (lùi về ${next.reps} reps)!`
+        summary: `${exercise.name}: Gân khớp đã sẵn sàng -> Nâng lên mức tạ đối xứng ${next.weight}kg (lùi về ${next.reps} reps)!`
       };
     }
     if (totalStages >= 2) {
@@ -367,32 +403,33 @@ export function evaluateExerciseProgression({
       return {
         nextState: next,
         badgeType: "info",
-        summary: `${exercise.name}: Chạm trần Max An Toàn (${next.weight}kg) -> Tự động mở khóa Giai đoạn 2 (Phá trần không tăng kg & rút nghỉ còn ${next.restSec}s)!`
+        summary: `${exercise.name}: Kịch mức tạ đối xứng lắp được (${next.weight}kg) -> Tự động mở khóa Giai đoạn 2 (Phá trần không tăng kg & rút nghỉ còn ${next.restSec}s)!`
       };
     }
-  } else if (next.stageIndex === 1) {
-    if (next.reps < maxReps) {
-      next.reps += 1;
-      return {
-        nextState: next,
-        badgeType: "pass",
-        summary: `${exercise.name} [Giai đoạn 2]: Nâng lên ${next.reps} reps!`
-      };
-    }
-    if (totalStages >= 3) {
-      next.stageIndex = 2;
-      next.maintenanceSets = Number(exercise.sets) >= 6 ? 3 : 2;
-      return {
-        nextState: next,
-        badgeType: "info",
-        summary: `${exercise.name}: Chinh phục trọn vẹn Giai đoạn 2 -> Chuyển sang Giai đoạn 3 Bảo Toàn Phong Độ (${next.maintenanceSets} hiệp chất lượng)!`
-      };
-    }
+  } else if (stateStageIsOne(next) && next.reps < maxReps) {
+    next.reps += 1;
+    return {
+      nextState: next,
+      badgeType: "pass",
+      summary: `${exercise.name} [Giai đoạn 2]: Nâng lên ${next.reps} reps!`
+    };
+  } else if (stateStageIsOne(next) && totalStages >= 3) {
+    next.stageIndex = 2;
+    next.maintenanceSets = Number(exercise.sets) >= 6 ? 3 : 2;
+    return {
+      nextState: next,
+      badgeType: "info",
+      summary: `${exercise.name}: Chinh phục trọn vẹn Giai đoạn 2 -> Chuyển sang Giai đoạn 3 Bảo Toàn Phong Độ (${next.maintenanceSets} hiệp chất lượng)!`
+    };
   }
 
   return {
     nextState: next,
     badgeType: "info",
-    summary: `${exercise.name}: Đang ở đỉnh Bảo Toàn — giữ phong độ chuẩn kỹ thuật!`
+    summary: `${exercise.name}: Đang ở đỉnh tạ lắp được (${next.weight}kg) — giữ phong độ chuẩn kỹ thuật!`
   };
+}
+
+function stateStageIsOne(stateObj) {
+  return Number(stateObj.stageIndex) === 1;
 }

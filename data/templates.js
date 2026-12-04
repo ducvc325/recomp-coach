@@ -525,7 +525,9 @@ export const PROGRAM_TEMPLATES = [
             confirmNeeded: 2,
             jointTags: [],
             cues: [
-              "Một tay vịn cột nghiêng người, tay kia nắm Monkey Grip dẫn dắt bằng khuỷu tay ném tạ ra xa. Đủ 3x20 @ 5kg -> lắp đòn 2|2 (~6kg)."
+              "Giai đoạn 1: Một tay vịn cột nghiêng người, tay kia nắm Monkey Grip dẫn bằng khuỷu tay ném tạ ra xa (5kg đúc -> nếu có vỏ đòn sắt ~1.5-2kg mới lắp được 2|2 thành 5.5-6kg; nếu vỏ đòn nhẹ = 0kg thì kịch 3x20 sẽ tự sang Giai đoạn 2).",
+              "Giai đoạn 2 (Phá trần với quả 5kg): Giữ nguyên quả 5kg đúc, lên đỉnh ngang vai dừng tĩnh 2 giây (Tempo 2-0-1-2) và hạ chậm 3 giây.",
+              "Giai đoạn 3 (Bảo toàn vai 3D): Duy trì 2 hiệp x 18 reps giữ đỉnh 2s chuẩn mực."
             ]
           },
           {

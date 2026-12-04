@@ -7,10 +7,17 @@ export const DEFAULT_EQUIPMENT_PROFILE = {
   maxBackpackKg: 24
 };
 
-function findSymmetricEndCombos(platesForOneHandle) {
+function roundKg(val) {
+  return Number(Number(val || 0).toFixed(2));
+}
+
+function findSymmetricEndCombos(platesPool) {
   const counts = new Map();
-  for (const p of platesForOneHandle) {
-    counts.set(p, (counts.get(p) || 0) + 1);
+  for (const p of platesPool) {
+    const w = roundKg(p);
+    if (w > 0) {
+      counts.set(w, (counts.get(w) || 0) + 1);
+    }
   }
   const endPlates = [];
   for (const [weight, count] of counts.entries()) {
@@ -21,19 +28,20 @@ function findSymmetricEndCombos(platesForOneHandle) {
   }
   endPlates.sort((a, b) => b - a);
 
+  const limitedEnds = endPlates.slice(0, 10);
   const combos = new Map();
-  const totalMasks = 1 << endPlates.length;
+  const totalMasks = 1 << limitedEnds.length;
   for (let mask = 1; mask < totalMasks; mask += 1) {
     const chosen = [];
     let endSum = 0;
-    for (let bit = 0; bit < endPlates.length; bit += 1) {
+    for (let bit = 0; bit < limitedEnds.length; bit += 1) {
       if (mask & (1 << bit)) {
-        chosen.push(endPlates[bit]);
-        endSum += endPlates[bit];
+        chosen.push(limitedEnds[bit]);
+        endSum += limitedEnds[bit];
       }
     }
     if (chosen.length <= 3) {
-      const handlePlatesTotal = Number((endSum * 2).toFixed(2));
+      const handlePlatesTotal = roundKg(endSum * 2);
       const existing = combos.get(handlePlatesTotal);
       if (!existing || chosen.length < existing.length) {
         combos.set(handlePlatesTotal, chosen);
@@ -47,132 +55,202 @@ function formatEndSide(chosen) {
   return chosen.join("+");
 }
 
-function solveSubsetPlates(allLoosePlates, targetKg) {
-  const sorted = [...allLoosePlates].sort((a, b) => b - a);
-  const totalMasks = 1 << Math.min(sorted.length, 14);
-  let bestChosen = null;
-  let bestDiff = Infinity;
+function enumerateSubsetSums(platesPool, maxCapKg) {
+  const sorted = [...platesPool]
+    .map(roundKg)
+    .filter((n) => n > 0)
+    .sort((a, b) => b - a)
+    .slice(0, 14);
+  const map = new Map();
+  const totalMasks = 1 << sorted.length;
 
-  for (let mask = 0; mask < totalMasks; mask += 1) {
+  for (let mask = 1; mask < totalMasks; mask += 1) {
     let sum = 0;
     const chosen = [];
-    for (let i = 0; i < Math.min(sorted.length, 14); i += 1) {
+    for (let i = 0; i < sorted.length; i += 1) {
       if (mask & (1 << i)) {
         sum += sorted[i];
         chosen.push(sorted[i]);
       }
     }
-    const diff = Math.abs(sum - targetKg);
-    if (diff < 0.01 && (!bestChosen || chosen.length < bestChosen.length)) {
-      bestChosen = chosen;
-      bestDiff = 0;
-    } else if (sum <= targetKg && diff < bestDiff) {
-      bestDiff = diff;
-      bestChosen = chosen;
+    sum = roundKg(sum);
+    if (sum <= maxCapKg) {
+      const prev = map.get(sum);
+      if (!prev || chosen.length < prev.length) {
+        map.set(sum, chosen);
+      }
     }
   }
-  return { chosen: bestChosen || [], diff: bestDiff };
+  return map;
 }
 
-export function computeLoadingHint(exercise, targetWeight, rawProfile) {
-  const weight = Number(targetWeight || 0);
-  if (weight <= 0) {
-    return "";
-  }
-
+export function getBuildableLoadsMap(exercise, rawProfile) {
   const profile = { ...DEFAULT_EQUIPMENT_PROFILE, ...(rawProfile || {}) };
-  const fixed = [...(profile.fixedDumbbells || [])].map(Number).sort((a, b) => a - b);
-  const kbs = [...(profile.kettlebells || [])].map(Number).sort((a, b) => a - b);
-  const perHandle = [...(profile.platesPerHandle || [])].map(Number);
+  const fixed = [...(profile.fixedDumbbells || [])].map(roundKg).filter((n) => n > 0);
+  const kbs = [...(profile.kettlebells || [])].map(roundKg).filter((n) => n > 0);
+  const perHandle = [...(profile.platesPerHandle || [])].map(roundKg).filter((n) => n > 0);
   const allLoosePlates = [...perHandle, ...perHandle];
-  const barKg = Number(profile.barWeightKg || 0);
+  const barKg = roundKg(profile.barWeightKg || 0);
+  const maxBp = roundKg(profile.maxBackpackKg || 24);
+
   const symPerHandle = findSymmetricEndCombos(perHandle);
   const symSingleHandle = findSymmetricEndCombos(allLoosePlates);
   const eq = exercise.equipment || "";
+  const loads = new Map();
+
+  loads.set(0, "Bodyweight (0kg)");
 
   if (eq === "backpack" || eq === "belt_backpack" || eq === "rings_backpack") {
-    const pack = solveSubsetPlates(allLoosePlates, weight);
-    if (pack.diff < 0.01 && pack.chosen.length > 0) {
-      return `Balo / Đai tạ: [${pack.chosen.join(" + ")} kg] = ${weight}kg`;
+    const bpPool = [...allLoosePlates, ...fixed, ...kbs];
+    const subsets = enumerateSubsetSums(bpPool, Math.max(maxBp, Number(exercise.maxSafeWeight || 24)));
+    for (const [sum, chosen] of subsets.entries()) {
+      loads.set(sum, `Balo / Đai tạ: [${chosen.join(" + ")} kg] = ${sum}kg`);
     }
-    return `Balo / Đai tạ: Tổng ${weight}kg (ghép bánh tạ + tạ lẻ chèn sát lưng trên)`;
+    return loads;
   }
 
   if (eq === "dumbbell_single" || eq === "kettlebell_or_single_db" || eq === "single_weight") {
-    if (kbs.includes(weight)) {
-      return `Cầm 1 quả Tạ ấm (Kettlebell) ${weight}kg`;
+    for (const f of fixed) {
+      loads.set(f, `Cầm 1 quả Tạ đúc ${f}kg`);
     }
-    if (fixed.includes(weight)) {
-      return `Cầm 1 quả Tạ đúc ${weight}kg`;
+    for (const k of kbs) {
+      loads.set(k, `Cầm 1 quả Tạ ấm (Kettlebell) ${k}kg`);
     }
-    const neededPlateTotal = Number((weight - barKg).toFixed(2));
-    if (symSingleHandle.has(neededPlateTotal)) {
-      const side = formatEndSide(symSingleHandle.get(neededPlateTotal));
-      return `Lắp 1 đòn đối xứng: [${side} | ${side}]${barKg > 0 ? ` + vỏ đòn ${barKg}kg` : ""} = ${weight}kg`;
+    for (const [plateSum, sideArr] of symSingleHandle.entries()) {
+      const total = roundKg(plateSum + barKg);
+      if (!loads.has(total)) {
+        const side = formatEndSide(sideArr);
+        loads.set(
+          total,
+          `Lắp 1 đòn đối xứng: [${side} | ${side}]${barKg > 0 ? ` + vỏ đòn ${barKg}kg` : ""} = ${total}kg`
+        );
+      }
     }
-    return `Dùng 1 quả tạ / đòn cân đối tổng ${weight}kg`;
+    return loads;
   }
 
   if (eq === "dumbbell_each") {
-    if (fixed.includes(weight)) {
-      return `Cầm 2 quả Tạ đúc ${weight}kg/tay (Tổng ${weight * 2}kg)`;
+    for (const f of fixed) {
+      loads.set(f, `Cầm 2 quả Tạ đúc ${f}kg/tay (Tổng ${roundKg(f * 2)}kg)`);
     }
-    const neededPlateTotal = Number((weight - barKg).toFixed(2));
-    if (symPerHandle.has(neededPlateTotal)) {
-      const side = formatEndSide(symPerHandle.get(neededPlateTotal));
-      return `Lắp 2 đòn đối xứng: [${side} | ${side}] mỗi tay = ${weight}kg/tay`;
+    for (const [plateSum, sideArr] of symPerHandle.entries()) {
+      const oneHand = roundKg(plateSum + barKg);
+      if (!loads.has(oneHand)) {
+        const side = formatEndSide(sideArr);
+        loads.set(
+          oneHand,
+          `Lắp 2 đòn đối xứng: [${side} | ${side}]${barKg > 0 ? ` + vỏ đòn ${barKg}kg` : ""} = ${oneHand}kg/tay`
+        );
+      }
     }
-    return `Mỗi tay ${weight}kg (Lắp đối xứng 2 đầu đòn — không lắp lệch bên)`;
+    return loads;
   }
 
   if (eq === "dumbbell_pair_total") {
     const pairOptions = [];
     for (const f of fixed) {
       pairOptions.push({
-        total: f * 2,
+        total: roundKg(f * 2),
         label: `Cầm 2 quả Tạ đúc ${f}kg`,
         usedPlates: []
       });
     }
-    for (const [plateSum, chosenSide] of symPerHandle.entries()) {
-      const oneHand = plateSum + barKg;
-      const sideText = formatEndSide(chosenSide);
-      const used = [...chosenSide, ...chosenSide, ...chosenSide, ...chosenSide];
+    for (const [plateSum, sideArr] of symPerHandle.entries()) {
+      const oneHand = roundKg(plateSum + barKg);
+      const sideText = formatEndSide(sideArr);
+      const used = [...sideArr, ...sideArr, ...sideArr, ...sideArr];
       pairOptions.push({
-        total: Number((oneHand * 2).toFixed(2)),
-        label: `Cầm 2 đòn đối xứng [${sideText} | ${sideText}]`,
+        total: roundKg(oneHand * 2),
+        label: `Cầm 2 đòn đối xứng [${sideText} | ${sideText}]${barKg > 0 ? ` (vỏ ${barKg}kg/đòn)` : ""}`,
         usedPlates: used
       });
     }
-    pairOptions.sort((a, b) => b.total - a.total);
+    pairOptions.sort((a, b) => a.total - b.total);
 
-    const exactPair = pairOptions.find((opt) => Math.abs(opt.total - weight) < 0.01);
-    if (exactPair) {
-      return `${exactPair.label} = Tổng ${weight}kg (Cân tay 100%)`;
+    for (const opt of pairOptions) {
+      if (!loads.has(opt.total)) {
+        loads.set(opt.total, `${opt.label} = Tổng ${opt.total}kg (Cân tay 100%)`);
+      }
     }
 
     if (profile.hasBackpack) {
       for (const opt of pairOptions) {
-        if (opt.total < weight) {
-          const remainder = Number((weight - opt.total).toFixed(2));
-          if (remainder <= profile.maxBackpackKg) {
-            const remainingPool = [...allLoosePlates];
-            for (const u of opt.usedPlates) {
-              const idx = remainingPool.indexOf(u);
-              if (idx !== -1) {
-                remainingPool.splice(idx, 1);
-              }
-            }
-            const pack = solveSubsetPlates(remainingPool, remainder);
-            if (pack.diff < 0.01) {
-              return `${opt.label} + Balo [${pack.chosen.join("+")}kg] = Tổng ${weight}kg (Không lệch cổ tay)`;
-            }
+        const remainingPool = [...allLoosePlates];
+        for (const u of opt.usedPlates) {
+          const idx = remainingPool.indexOf(u);
+          if (idx !== -1) {
+            remainingPool.splice(idx, 1);
+          }
+        }
+        const bpSubsets = enumerateSubsetSums(remainingPool, maxBp);
+        for (const [bpSum, bpChosen] of bpSubsets.entries()) {
+          const combined = roundKg(opt.total + bpSum);
+          if (!loads.has(combined)) {
+            loads.set(
+              combined,
+              `${opt.label} + Balo [${bpChosen.join("+")}kg] = Tổng ${combined}kg (Không lệch cổ tay)`
+            );
           }
         }
       }
     }
-    return `Tổng tải 2 bên ${weight}kg (Giữ đối xứng 2 đầu đòn hoặc bù phần lẻ vào Balo)`;
+    return loads;
   }
 
-  return `Mức tạ mục tiêu: ${weight}kg`;
+  return loads;
+}
+
+export function resolveNextBuildableWeight(exercise, currentWeight, rawProfile) {
+  const maxSafe = roundKg(exercise.maxSafeWeight || 0);
+  const minStep = Math.max(0.5, roundKg(exercise.stepKg || 1));
+  if (maxSafe <= 0 || currentWeight >= maxSafe) {
+    return null;
+  }
+  const loads = getBuildableLoadsMap(exercise, rawProfile);
+  if (loads.size <= 1) {
+    const fallback = roundKg(currentWeight + minStep);
+    return fallback <= maxSafe ? fallback : null;
+  }
+  const candidates = [...loads.keys()]
+    .filter((w) => w >= roundKg(currentWeight + 0.25) && w <= maxSafe)
+    .sort((a, b) => a - b);
+
+  const stepped = candidates.find((w) => w >= roundKg(currentWeight + minStep - 0.25));
+  if (stepped !== undefined) {
+    return stepped;
+  }
+  return candidates.length > 0 ? candidates[0] : null;
+}
+
+export function resolvePrevBuildableWeight(exercise, currentWeight, rawProfile) {
+  if (currentWeight <= 0) {
+    return 0;
+  }
+  const minStep = Math.max(0.5, roundKg(exercise.stepKg || 1));
+  const loads = getBuildableLoadsMap(exercise, rawProfile);
+  if (loads.size <= 1) {
+    return Math.max(0, roundKg(currentWeight - minStep));
+  }
+  const lower = [...loads.keys()]
+    .filter((w) => w > 0 && w <= roundKg(currentWeight - 0.25))
+    .sort((a, b) => b - a);
+  return lower.length > 0 ? lower[0] : 0;
+}
+
+export function computeLoadingHint(exercise, targetWeight, rawProfile) {
+  const weight = roundKg(targetWeight || 0);
+  if (weight <= 0) {
+    return "";
+  }
+  const loads = getBuildableLoadsMap(exercise, rawProfile);
+  if (loads.has(weight)) {
+    return loads.get(weight);
+  }
+  const lowerBuildable = [...loads.keys()]
+    .filter((w) => w > 0 && w < weight)
+    .sort((a, b) => b - a);
+  const nearest = lowerBuildable[0];
+  return nearest
+    ? `⚠ Kho tạ hiện tại không lắp cân xứng được ${weight}kg (Mức cân xứng gần nhất: ${nearest}kg — kiểm tra Khối lượng vỏ thanh đòn ở Cài Đặt)`
+    : `⚠ Kho tạ hiện tại chưa có tổ hợp cân xứng cho ${weight}kg`;
 }

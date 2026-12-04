@@ -52,7 +52,8 @@ export function createWorkoutSessionDraft(profile) {
       day,
       ex,
       profile.exerciseStates[ex.id],
-      currentWeek
+      currentWeek,
+      profile.equipmentProfile
     );
     exerciseProgress[ex.id] = Array(presc.sets).fill(null);
     rirSelections[ex.id] = ex.targetRir ?? 1;
@@ -157,7 +158,8 @@ export function renderWorkoutView({
         day,
         ex,
         profile.exerciseStates[ex.id],
-        currentWeek
+        currentWeek,
+        profile.equipmentProfile
       );
       const progressArr = sessionDraft.exerciseProgress[ex.id] || Array(presc.sets).fill(null);
       const loadingHint = computeLoadingHint(ex, presc.weight, profile.equipmentProfile);
@@ -423,7 +425,14 @@ export function renderWorkoutView({
         }
         for (const ex of day.exercises) {
           const curState = p.exerciseStates[ex.id];
-          const prescSim = getEffectivePrescription(program, day, ex, curState, p.currentWeek);
+          const prescSim = getEffectivePrescription(
+            program,
+            day,
+            ex,
+            curState,
+            p.currentWeek,
+            p.equipmentProfile
+          );
           const targetVal =
             ex.trackingType === "timed_hold"
               ? prescSim.workSec
@@ -440,7 +449,8 @@ export function renderWorkoutView({
             loggedRir: ex.targetRir ?? 1,
             currentWeek: p.currentWeek,
             poorSleepRecent: false,
-            activeJointAlertIds: []
+            activeJointAlertIds: [],
+            equipmentProfile: p.equipmentProfile
           });
           p.exerciseStates[ex.id] = res.nextState;
           simReports.push({ badgeType: res.badgeType, summary: `[Mô phỏng] ${res.summary}` });
@@ -542,7 +552,8 @@ export function renderWorkoutView({
         day,
         ex,
         profile.exerciseStates[ex.id],
-        currentWeek
+        currentWeek,
+        profile.equipmentProfile
       );
       const workSec =
         ex.trackingType === "timed_hold" ? presc.workSec : Number(ex.workSec || 40);
@@ -586,7 +597,8 @@ export function renderWorkoutView({
         day,
         ex,
         profile.exerciseStates[ex.id],
-        currentWeek
+        currentWeek,
+        profile.equipmentProfile
       );
       const targetNum =
         ex.trackingType === "timed_hold"
@@ -666,7 +678,14 @@ export function renderWorkoutView({
           const rawArr = sessionDraft.exerciseProgress[ex.id] || [];
           const normalizedArr = rawArr.map((v) => (v === null ? 0 : Number(v)));
           const curState = p.exerciseStates[ex.id];
-          const prescBefore = getEffectivePrescription(program, day, ex, curState, currentWeek);
+          const prescBefore = getEffectivePrescription(
+            program,
+            day,
+            ex,
+            curState,
+            currentWeek,
+            p.equipmentProfile
+          );
 
           const result = evaluateExerciseProgression({
             program,
@@ -677,7 +696,8 @@ export function renderWorkoutView({
             loggedRir: sessionDraft.rirSelections[ex.id],
             currentWeek,
             poorSleepRecent: poorSleep,
-            activeJointAlertIds: activeJointTagList
+            activeJointAlertIds: activeJointTagList,
+            equipmentProfile: p.equipmentProfile
           });
 
           p.exerciseStates[ex.id] = result.nextState;
