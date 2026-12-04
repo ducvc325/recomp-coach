@@ -122,34 +122,37 @@ export function renderSettingsView({
         }
       </div>
       <div class="panel-body" style="display:flex;flex-direction:column;gap:12px;">
-        <div style="font-size:13px;color:var(--text-secondary);">
-          Máy chủ đám mây Supabase (Singapore) đã được cấu hình sẵn. Bạn chỉ cần nhập <strong>Tên tài khoản + Mật khẩu/PIN + Mã Nhóm</strong> để đăng ký hoặc đăng nhập đồng bộ trên iPhone, Android và Máy tính.
-        </div>
-
-        <div class="form-grid">
-          <div class="field">
-            <label class="field-label" for="inp-auth-user">Tên tài khoản (không dấu)</label>
-            <input id="inp-auth-user" type="text" value="${escapeHtml(cloudCfg.session ? cloudCfg.session.username : "")}" placeholder="Ví dụ: vuduc39 hoặc huong38" />
-          </div>
-          <div class="field">
-            <label class="field-label" for="inp-auth-pass">Mật khẩu / Mã PIN (>= 6 ký tự)</label>
-            <input id="inp-auth-pass" type="password" placeholder="••••••" />
-          </div>
-          <div class="field">
-            <label class="field-label" for="inp-auth-group">Mã Nhóm nội bộ (chỉ cần khi Đăng ký mới)</label>
-            <input id="inp-auth-group" type="password" placeholder="Nhập Mã Nhóm nội bộ" />
-          </div>
-        </div>
-        <div class="row-actions">
-          <button type="button" class="btn btn-primary btn-sm" data-action="cloud-signin">Đăng Nhập Đám Mây</button>
-          <button type="button" class="btn btn-sm" data-action="cloud-signup">Đăng Ký Tài Khoản Mới</button>
-          ${
-            cloudCfg.session
-              ? `<button type="button" class="btn btn-sm badge-pass" data-action="cloud-sync-now">↻ Đồng Bộ Ngay</button>
-                 <button type="button" class="btn btn-sm" data-action="cloud-logout">Đăng xuất</button>`
-              : ""
-          }
-        </div>
+        ${
+          cloudCfg.session
+            ? `<div class="banner banner-pass">
+                <strong>✓ Đang đồng bộ đám mây</strong> với tài khoản <span class="mono">${escapeHtml(cloudCfg.session.username)}</span>. Mọi buổi tập và thay đổi giáo án sẽ tự động lưu lên máy chủ Singapore.
+              </div>
+              <div class="row-actions">
+                <button type="button" class="btn btn-primary btn-sm" data-action="cloud-sync-now">↻ Đồng Bộ Ngay</button>
+                <button type="button" class="btn btn-sm" data-action="cloud-logout">Đăng xuất khỏi thiết bị này</button>
+              </div>`
+            : `<div style="font-size:13px;color:var(--text-secondary);">
+                Máy chủ đám mây Supabase (Singapore) đã được cấu hình sẵn. Nhập <strong>Tên tài khoản + Mật khẩu/PIN + Mã Nhóm</strong> để đăng ký hoặc đăng nhập đồng bộ trên iPhone, Android và Máy tính.
+              </div>
+              <div class="form-grid">
+                <div class="field">
+                  <label class="field-label" for="inp-auth-user">Tên tài khoản (không dấu)</label>
+                  <input id="inp-auth-user" type="text" placeholder="Ví dụ: vuduc39 hoặc huong38" />
+                </div>
+                <div class="field">
+                  <label class="field-label" for="inp-auth-pass">Mật khẩu / Mã PIN (>= 6 ký tự)</label>
+                  <input id="inp-auth-pass" type="password" placeholder="••••••" />
+                </div>
+                <div class="field">
+                  <label class="field-label" for="inp-auth-group">Mã Nhóm nội bộ (chỉ cần khi Đăng ký mới)</label>
+                  <input id="inp-auth-group" type="password" placeholder="Nhập Mã Nhóm nội bộ" />
+                </div>
+              </div>
+              <div class="row-actions">
+                <button type="button" class="btn btn-primary btn-sm" data-action="cloud-signin">Đăng Nhập Đám Mây</button>
+                <button type="button" class="btn btn-sm" data-action="cloud-signup">Đăng Ký Tài Khoản Mới</button>
+              </div>`
+        }
 
         <details style="border-top:1px solid var(--border-subtle);padding-top:10px;font-size:13px;">
           <summary style="cursor:pointer;color:var(--text-secondary);font-weight:600;">Cấu hình máy chủ Supabase nâng cao (Đã kết nối sẵn)</summary>
