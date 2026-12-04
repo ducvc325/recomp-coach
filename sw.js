@@ -1,4 +1,4 @@
-const CACHE_NAME = "recomp-coach-v14";
+const CACHE_NAME = "recomp-coach-v15";
 const CORE_ASSETS = [
   "./",
   "./index.html",
@@ -12,6 +12,7 @@ const CORE_ASSETS = [
   "./engine/plates.js",
   "./engine/audio-timers.js",
   "./sync/storage-sync.js",
+  "./ui/icons.js",
   "./ui/workout-view.js",
   "./ui/builder-view.js",
   "./ui/progress-view.js",

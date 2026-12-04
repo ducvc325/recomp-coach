@@ -9,6 +9,7 @@ import {
   saveCloudConfig,
   syncWithSupabase
 } from "../sync/storage-sync.js";
+import { ICONS } from "./icons.js";
 
 function escapeHtml(str) {
   return String(str ?? "")
@@ -49,7 +50,8 @@ export function renderSettingsView({
       <div class="panel-header">
         <h2 class="panel-title">Chuyển Đổi Người Dùng & Giao Diện</h2>
         <button type="button" class="btn btn-sm" data-action="toggle-theme">
-          Giao diện: ${profile.theme === "light" ? "☀ Sáng" : "🌙 Tối (Tiết kiệm pin)"}
+          ${profile.theme === "light" ? ICONS.sun : ICONS.moon}
+          <span>Giao diện: ${profile.theme === "light" ? "Sáng" : "Tối"}</span>
         </button>
       </div>
       <div class="panel-body" style="display:flex;flex-direction:column;gap:12px;">
@@ -119,7 +121,7 @@ export function renderSettingsView({
         </div>
         <div class="row-actions">
           <button type="button" class="btn btn-primary btn-sm" data-action="save-audio-prefs">Lưu Cài Đặt Âm Thanh & Giờ Chuyển</button>
-          <button type="button" class="btn btn-sm" data-action="test-melody">🎵 Nghe thử giai điệu ngay</button>
+          <button type="button" class="btn btn-sm" data-action="test-melody">${ICONS.music}<span>Nghe thử giai điệu ngay</span></button>
         </div>
       </div>
     </div>
@@ -173,10 +175,10 @@ export function renderSettingsView({
         ${
           cloudCfg.session
             ? `<div class="banner banner-pass">
-                <strong>✓ Đang đồng bộ đám mây</strong> với tài khoản <span class="mono">${escapeHtml(cloudCfg.session.username)}</span>. Mọi buổi tập và thay đổi giáo án sẽ tự động lưu lên máy chủ Singapore.
+                <strong>Đã kết nối đồng bộ đám mây</strong> với tài khoản <span class="mono">${escapeHtml(cloudCfg.session.username)}</span>. Mọi buổi tập và thay đổi giáo án sẽ tự động lưu lên máy chủ Singapore.
               </div>
               <div class="row-actions">
-                <button type="button" class="btn btn-primary btn-sm" data-action="cloud-sync-now">↻ Đồng Bộ Ngay</button>
+                <button type="button" class="btn btn-primary btn-sm" data-action="cloud-sync-now">${ICONS.refresh}<span>Đồng Bộ Ngay</span></button>
                 <button type="button" class="btn btn-sm" data-action="cloud-logout">Đăng xuất khỏi thiết bị này</button>
               </div>`
             : `<div style="font-size:13px;color:var(--text-secondary);">
@@ -226,9 +228,10 @@ export function renderSettingsView({
         <h2 class="panel-title">Sao Lưu & Khôi Phục Trực Tiếp Bằng File JSON</h2>
       </div>
       <div class="panel-body row-actions">
-        <button type="button" class="btn btn-sm" data-action="backup-json">⬇ Tải file Sao lưu (.json)</button>
+        <button type="button" class="btn btn-sm" data-action="backup-json">${ICONS.download}<span>Tải file Sao lưu (.json)</span></button>
         <label class="btn btn-sm" style="cursor:pointer;">
-          ⬆ Khôi phục từ file (.json)
+          ${ICONS.upload}
+          <span>Khôi phục từ file (.json)</span>
           <input type="file" id="inp-restore-json" accept=".json" style="display:none;" />
         </label>
       </div>
@@ -278,7 +281,7 @@ export function renderSettingsView({
     if (action === "toggle-theme") {
       onMutateProfile((p) => {
         p.theme = p.theme === "light" ? "dark" : "light";
-      }, true);
+      }, false);
       return;
     }
 

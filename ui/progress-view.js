@@ -1,4 +1,5 @@
 import { JOINT_QRH_CATALOG, SKILL_TREES } from "../data/qrh-joints.js";
+import { ICONS } from "./icons.js";
 
 function escapeHtml(str) {
   return String(str ?? "")
@@ -124,13 +125,13 @@ export function renderProgressView({ container, profile, onMutateProfile }) {
       <div class="panel-body">
         <div class="habit-grid">
           <button type="button" class="habit-toggle ${todayHabit.proteinOk ? "checked" : ""}" data-action="toggle-habit" data-field="proteinOk">
-            ${todayHabit.proteinOk ? "✓ " : ""}Đủ đạm 3 bữa chính
+            ${todayHabit.proteinOk ? ICONS.check : ""}<span>Đủ đạm 3 bữa chính</span>
           </button>
           <button type="button" class="habit-toggle ${todayHabit.sleepOk ? "checked" : ""}" data-action="toggle-habit" data-field="sleepOk">
-            ${todayHabit.sleepOk ? "✓ " : "⚠ "}Ngủ đủ >= 7 tiếng
+            ${todayHabit.sleepOk ? ICONS.check : ICONS.alert}<span>Ngủ đủ >= 7 tiếng</span>
           </button>
           <button type="button" class="habit-toggle ${todayHabit.jointsOk ? "checked" : ""}" data-action="toggle-habit" data-field="jointsOk">
-            ${todayHabit.jointsOk ? "✓ " : "⚠ "}Khớp & Cột sống êm ái
+            ${todayHabit.jointsOk ? ICONS.check : ICONS.alert}<span>Khớp & Cột sống êm ái</span>
           </button>
         </div>
         <div style="font-size:12px;color:var(--text-secondary);margin-top:8px;">

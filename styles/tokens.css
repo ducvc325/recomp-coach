@@ -1,21 +1,31 @@
 :root {
-  --bg-canvas: #0c0e12;
-  --bg-panel: #13161c;
-  --bg-elevated: #1a1e26;
-  --bg-interactive-hover: #222731;
-  --bg-backdrop: rgba(12, 14, 18, 0.82);
+  color-scheme: dark;
 
-  --border-subtle: #2d3544;
-  --border-strong: #667287;
+  --bg-canvas: #0b0d11;
+  --bg-panel: #12161d;
+  --bg-elevated: #191f29;
+  --bg-interactive-hover: #222a38;
+  --bg-backdrop: rgba(9, 11, 16, 0.82);
+
+  --border-subtle: #262f3f;
+  --border-strong: #49566e;
   --border-focus: #38bdf8;
 
-  --text-primary: #eceff4;
-  --text-secondary: #a6b0bf;
-  --text-muted: #8490a3;
+  --text-primary: #f1f5f9;
+  --text-secondary: #a8b4c7;
+  --text-muted: #8b98ad;
 
   --action-primary: #0369a1;
   --action-primary-hover: #075985;
-  --action-primary-fg: #f8fafc;
+  --action-primary-fg: #ffffff;
+
+  --set-done-bg: #047857;
+  --set-done-border: #10b981;
+  --set-done-fg: #ffffff;
+  --set-partial-bg: #b45309;
+  --set-partial-border: #f59e0b;
+  --set-partial-fg: #ffffff;
+  --set-next-ring: rgba(56, 189, 248, 0.24);
 
   --state-pass-fg: #34d399;
   --state-pass-bg: rgba(16, 185, 129, 0.12);
@@ -30,14 +40,15 @@
   --state-blocked-border: rgba(248, 113, 113, 0.4);
 
   --state-info-fg: #38bdf8;
-  --state-info-bg: rgba(2, 132, 199, 0.12);
-  --state-info-border: rgba(56, 189, 248, 0.35);
+  --state-info-bg: rgba(2, 132, 199, 0.14);
+  --state-info-border: rgba(56, 189, 248, 0.36);
 
   --font-sans: "Segoe UI", -apple-system, BlinkMacSystemFont, Roboto, sans-serif;
   --font-mono: "Cascadia Mono", "JetBrains Mono", Consolas, monospace;
 
-  --radius-sm: 4px;
-  --radius-md: 6px;
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-pill: 999px;
   --space-1: 4px;
   --space-2: 8px;
   --space-3: 12px;
@@ -46,6 +57,8 @@
 }
 
 [data-theme="light"] {
+  color-scheme: light;
+
   --bg-canvas: #f1f5f9;
   --bg-panel: #ffffff;
   --bg-elevated: #f8fafc;
@@ -54,7 +67,7 @@
 
   --border-subtle: #cbd5e1;
   --border-strong: #64748b;
-  --border-focus: #0369a1;
+  --border-focus: #0284c7;
 
   --text-primary: #0f172a;
   --text-secondary: #334155;
@@ -64,25 +77,34 @@
   --action-primary-hover: #075985;
   --action-primary-fg: #ffffff;
 
+  --set-done-bg: #047857;
+  --set-done-border: #059669;
+  --set-done-fg: #ffffff;
+  --set-partial-bg: #b45309;
+  --set-partial-border: #d97706;
+  --set-partial-fg: #ffffff;
+  --set-next-ring: rgba(2, 132, 199, 0.22);
+
   --state-pass-fg: #047857;
   --state-pass-bg: rgba(16, 185, 129, 0.1);
-  --state-pass-border: rgba(4, 120, 87, 0.4);
+  --state-pass-border: rgba(4, 120, 87, 0.38);
 
   --state-caution-fg: #92400e;
   --state-caution-bg: rgba(245, 158, 11, 0.12);
-  --state-caution-border: rgba(146, 64, 14, 0.4);
+  --state-caution-border: rgba(146, 64, 14, 0.38);
 
   --state-blocked-fg: #b91c1c;
   --state-blocked-bg: rgba(239, 68, 68, 0.1);
-  --state-blocked-border: rgba(185, 28, 28, 0.4);
+  --state-blocked-border: rgba(185, 28, 28, 0.38);
 
   --state-info-fg: #0369a1;
   --state-info-bg: rgba(2, 132, 199, 0.1);
-  --state-info-border: rgba(3, 105, 161, 0.4);
+  --state-info-border: rgba(3, 105, 161, 0.38);
 }
 
 @media print {
   :root {
+    color-scheme: light;
     --bg-canvas: #ffffff;
     --bg-panel: #ffffff;
     --bg-elevated: #f8fafc;

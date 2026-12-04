@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <meta name="theme-color" content="#13161c" />
+  <meta name="theme-color" content="#12161d" id="meta-theme-color" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="RecompCoach" />
@@ -22,8 +22,13 @@
         <div class="brand-subtitle" id="hdr-sub-info">Đang tải lịch tập...</div>
       </div>
       <div class="topbar-status">
-        <span class="badge" id="hdr-sync-badge">Lưu trên máy</span>
-        <button type="button" class="btn btn-sm" id="btn-quick-profile" title="Đổi nhanh người tập">⇄ Đổi người</button>
+        <span class="badge" id="hdr-sync-badge">Trên máy</span>
+        <button type="button" class="topbar-pill" id="btn-quick-profile" title="Đổi nhanh người tập">
+          <svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M16 3l4 4-4 4"/><path d="M20 7H4"/><path d="M8 21l-4-4 4-4"/><path d="M4 17h16"/>
+          </svg>
+          <span>Đổi</span>
+        </button>
       </div>
     </header>
 
@@ -34,25 +39,33 @@
     <nav class="bottom-nav" aria-label="Điều hướng chính">
       <div class="bottom-nav-inner">
         <button type="button" class="nav-btn active" data-tab="workout">
-          <span>🏋️</span>
+          <svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M6.5 6.5v11"/><path d="M17.5 6.5v11"/><path d="M3.5 8.5v7"/><path d="M20.5 8.5v7"/><path d="M6.5 12h11"/><path d="M2 12h1.5"/><path d="M20.5 12H22"/>
+          </svg>
           <span>Tập Luyện</span>
         </button>
         <button type="button" class="nav-btn" data-tab="builder">
-          <span>📋</span>
+          <svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4.5h6"/><path d="M9 10h6"/><path d="M9 14h6"/><path d="M9 18h4"/>
+          </svg>
           <span>Giáo Án</span>
         </button>
         <button type="button" class="nav-btn" data-tab="progress">
-          <span>📈</span>
+          <svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/>
+          </svg>
           <span>Tiến Độ</span>
         </button>
         <button type="button" class="nav-btn" data-tab="settings">
-          <span>⚙️</span>
+          <svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <line x1="4" y1="6" x2="20" y2="6"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="18" x2="20" y2="18"/><circle cx="9" cy="6" r="2" fill="var(--bg-panel)"/><circle cx="15" cy="12" r="2" fill="var(--bg-panel)"/><circle cx="10" cy="18" r="2" fill="var(--bg-panel)"/>
+          </svg>
           <span>Cài Đặt</span>
         </button>
       </div>
     </nav>
   </div>
 
-  <script type="module" src="./ui/app.js?v=14"></script>
+  <script type="module" src="./ui/app.js?v=15"></script>
 </body>
 </html>

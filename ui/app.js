@@ -12,6 +12,7 @@ import {
   updateActiveProfile
 } from "../sync/storage-sync.js";
 import { renderBuilderView } from "./builder-view.js";
+import { ICONS } from "./icons.js";
 import { renderProgressView } from "./progress-view.js";
 import { renderSettingsView } from "./settings-view.js";
 import { createWorkoutSessionDraft, renderWorkoutView } from "./workout-view.js";
@@ -20,6 +21,15 @@ let appStore = null;
 let activeTab = "workout";
 let sessionDraft = null;
 let activeRestController = null;
+let activeTimerTracker = { label: "", maxSec: 1 };
+
+function escapeHtml(str) {
+  return String(str ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
 
 function formatMmSs(totalSec) {
   const sec = Math.max(0, Math.round(totalSec));
@@ -29,7 +39,12 @@ function formatMmSs(totalSec) {
 }
 
 function applyTheme(theme) {
-  document.documentElement.setAttribute("data-theme", theme === "light" ? "light" : "dark");
+  const isLight = theme === "light";
+  document.documentElement.setAttribute("data-theme", isLight ? "light" : "dark");
+  const metaTheme = document.getElementById("meta-theme-color");
+  if (metaTheme) {
+    metaTheme.setAttribute("content", isLight ? "#ffffff" : "#12161d");
+  }
 }
 
 function updateTopbar() {
@@ -47,10 +62,12 @@ function updateTopbar() {
 
   const syncBadge = document.getElementById("hdr-sync-badge");
   if (cloudCfg.session) {
-    syncBadge.textContent = navigator.onLine ? "☁ Đã đồng bộ" : "⚡ Offline (Chờ mạng)";
+    syncBadge.innerHTML = navigator.onLine
+      ? `${ICONS.cloudCheck}<span>Đã lưu mây</span>`
+      : `${ICONS.cloudWait}<span>Chờ mạng</span>`;
     syncBadge.className = navigator.onLine ? "badge badge-pass" : "badge badge-caution";
   } else {
-    syncBadge.textContent = "Lưu trên máy";
+    syncBadge.innerHTML = `${ICONS.hardDrive}<span>Trên máy</span>`;
     syncBadge.className = "badge";
   }
 
@@ -64,22 +81,39 @@ function showTimerDock(timerState, controller) {
   const slot = document.getElementById("timer-dock-slot");
   const canAdjust = Boolean(activeRestController);
 
+  if (
+    activeTimerTracker.label !== timerState.label ||
+    timerState.remaining > activeTimerTracker.maxSec
+  ) {
+    activeTimerTracker = {
+      label: timerState.label,
+      maxSec: Math.max(1, Number(timerState.remaining) || 1)
+    };
+  }
+  const pct = Math.max(
+    0,
+    Math.min(100, Math.round((timerState.remaining / activeTimerTracker.maxSec) * 100))
+  );
+
   slot.innerHTML = `
     <div class="timer-dock">
-      <div>
-        <div style="font-size:12px;font-weight:600;color:var(--text-secondary);">
-          ${timerState.label}
+      <div class="timer-progress-track">
+        <div class="timer-progress-fill" style="width:${pct}%;"></div>
+      </div>
+      <div style="min-width:0;">
+        <div style="font-size:12px;font-weight:600;color:var(--text-secondary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
+          ${escapeHtml(timerState.label)}
         </div>
         <div class="timer-digits">${formatMmSs(timerState.remaining)}</div>
       </div>
-      <div class="row-actions">
+      <div class="row-actions" style="gap:6px;flex-shrink:0;">
         ${
           canAdjust
-            ? `<button type="button" class="btn btn-sm" id="dock-minus">-15s</button>
-               <button type="button" class="btn btn-sm" id="dock-plus">+15s</button>`
+            ? `<button type="button" class="tool-pill" id="dock-minus">-15s</button>
+               <button type="button" class="tool-pill" id="dock-plus">+15s</button>`
             : ""
         }
-        <button type="button" class="btn btn-sm" id="dock-stop">Bỏ qua</button>
+        <button type="button" class="tool-pill primary" id="dock-stop">Bỏ qua</button>
       </div>
     </div>
   `;
@@ -100,6 +134,7 @@ function showTimerDock(timerState, controller) {
 
 function clearTimerDock() {
   activeRestController = null;
+  activeTimerTracker = { label: "", maxSec: 1 };
   document.getElementById("timer-dock-slot").innerHTML = "";
 }
 
@@ -185,7 +220,7 @@ function initApp() {
     sessionDraft = createWorkoutSessionDraft(getActiveProfile(appStore));
   } catch (err) {
     document.getElementById("main-view").innerHTML = `
-      <div class="banner banner-blocked">${err.message}</div>
+      <div class="banner banner-blocked">${escapeHtml(err.message)}</div>
     `;
     return;
   }

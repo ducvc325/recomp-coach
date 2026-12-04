@@ -1,10 +1,4 @@
 import { JOINT_QRH_CATALOG } from "../data/qrh-joints.js";
-import { computeLoadingHint } from "../engine/plates.js";
-import {
-  evaluateExerciseProgression,
-  getEffectivePrescription,
-  isDeloadWeekActive
-} from "../engine/progression.js";
 import {
   parseTempoSpec,
   startAutoSequenceTimer,
@@ -14,6 +8,13 @@ import {
   stopTempoPacemaker,
   unlockAudioAndWakeLock
 } from "../engine/audio-timers.js";
+import { computeLoadingHint } from "../engine/plates.js";
+import {
+  evaluateExerciseProgression,
+  getEffectivePrescription,
+  isDeloadWeekActive
+} from "../engine/progression.js";
+import { ICONS } from "./icons.js";
 
 function escapeHtml(str) {
   return String(str ?? "")
@@ -21,6 +22,19 @@ function escapeHtml(str) {
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;");
+}
+
+function formatRestCompact(sec) {
+  const n = Number(sec || 0);
+  if (n <= 0) {
+    return "0s";
+  }
+  if (n >= 60) {
+    const m = Math.floor(n / 60);
+    const s = String(n % 60).padStart(2, "0");
+    return `${m}:${s}`;
+  }
+  return `${n}s`;
 }
 
 function getRecentPoorSleep(profile) {
@@ -108,7 +122,7 @@ export function renderWorkoutView({
 
   const weekOptions = Array.from({ length: Math.max(1, program.cycleWeeks || 1) }, (_, idx) => {
     const w = idx + 1;
-    const dlTag = w === Number(program.deloadWeek) ? " (Deload)" : "";
+    const dlTag = w === Number(program.deloadWeek) ? " · Deload" : "";
     return `<option value="${w}" ${w === currentWeek ? "selected" : ""}>Tuần ${w}${dlTag}</option>`;
   }).join("");
 
@@ -137,8 +151,8 @@ export function renderWorkoutView({
   const reportHtml = sessionDraft.lastReport
     ? `<div class="panel">
         <div class="panel-header">
-          <h2 class="panel-title">Báo Cáo Tăng Tiến Sau Buổi Tập Vừa Lưu</h2>
-          <button class="btn btn-sm" data-action="dismiss-report">Đóng báo cáo</button>
+          <h2 class="panel-title">Báo Cáo Tăng Tiến Sau Buổi Tập</h2>
+          <button type="button" class="tool-pill" data-action="dismiss-report">Đóng</button>
         </div>
         <div class="panel-body" style="display:flex;flex-direction:column;gap:8px;">
           ${sessionDraft.lastReport
@@ -162,6 +176,7 @@ export function renderWorkoutView({
         profile.equipmentProfile
       );
       const progressArr = sessionDraft.exerciseProgress[ex.id] || Array(presc.sets).fill(null);
+      const firstPendingIdx = progressArr.findIndex((v) => v === null);
       const loadingHint = computeLoadingHint(ex, presc.weight, profile.equipmentProfile);
       const hasTempo = Boolean(parseTempoSpec(ex.tempo));
       const isTempoPlaying = sessionDraft.activeTempoExerciseId === ex.id;
@@ -171,27 +186,29 @@ export function renderWorkoutView({
         sessionDraft.activeCircuitPointer.exIdx === exIdx &&
         progressArr[sessionDraft.activeCircuitPointer.round] === null;
 
-      const unitTarget =
+      const unitShort =
         ex.trackingType === "timed_hold"
           ? `${presc.workSec}s`
           : ex.trackingType === "interval"
-          ? `${ex.workSec}s|${ex.restSec}s`
-          : `${presc.reps} reps`;
+          ? `${ex.workSec}s/${ex.restSec}s`
+          : `${presc.reps}`;
 
-      const weightBadge =
+      const restSpec = isCircuit
+        ? exIdx === day.exercises.length - 1
+          ? `Nghỉ vòng ${formatRestCompact(presc.restSec)}`
+          : "Chuyển liền 15s"
+        : `Nghỉ ${formatRestCompact(presc.restSec)}`;
+
+      const weightPillHtml =
         presc.weight > 0
-          ? `<span class="badge badge-info">${presc.weight} kg${presc.atCeiling ? " · KHÓA TRẦN" : ""}</span>`
-          : `<span class="badge">Bodyweight / Dây</span>`;
-
-      const stageBadge =
-        Array.isArray(ex.cues) && ex.cues.length > 1
-          ? `<span class="badge badge-pass">Giai đoạn ${presc.stageIndex + 1}/${ex.cues.length}</span>`
-          : "";
-
-      const confirmBadge =
-        ex.trackingType !== "interval" && ex.trackingType !== "emom" && !isDeload
-          ? `<span class="badge">Xác nhận: ${presc.confirmCount}/${presc.confirmNeeded}</span>`
-          : "";
+          ? `<button type="button" class="weight-pill" data-action="quick-adjust-weight" data-ex-id="${ex.id}" title="Chạm để sửa mức tạ">
+              <span>${presc.weight} kg${presc.atCeiling ? " · Trần" : ""}</span>
+              ${ICONS.edit}
+            </button>`
+          : `<button type="button" class="weight-pill bodyweight" data-action="quick-adjust-weight" data-ex-id="${ex.id}" title="Chạm nếu thêm tạ">
+              <span>Bodyweight</span>
+              ${ICONS.edit}
+            </button>`;
 
       const setsButtons = progressArr
         .map((doneVal, setIdx) => {
@@ -201,31 +218,47 @@ export function renderWorkoutView({
               : ex.trackingType === "interval"
               ? 1
               : presc.reps;
+
+          const isNextSet = isCircuit
+            ? isActiveCircuitRow && sessionDraft.activeCircuitPointer.round === setIdx
+            : setIdx === firstPendingIdx;
+
           let stateCls = "";
-          let mainLabel = "";
+          let circleLabel = "";
           if (doneVal === null) {
-            mainLabel =
+            circleLabel =
               ex.trackingType === "timed_hold"
                 ? `${presc.workSec}s`
                 : ex.trackingType === "interval"
-                ? `Vòng ${setIdx + 1}`
+                ? `V${setIdx + 1}`
                 : `${presc.reps}`;
           } else if (doneVal >= targetNum) {
             stateCls = "done";
-            mainLabel =
+            circleLabel =
               ex.trackingType === "timed_hold"
-                ? `✓ ${doneVal}s`
+                ? `${doneVal}s`
                 : ex.trackingType === "interval"
-                ? `✓ Xong`
-                : `✓ ${doneVal}`;
+                ? "✓"
+                : `${doneVal}`;
           } else {
             stateCls = "partial";
-            mainLabel = `${doneVal}/${targetNum}`;
+            circleLabel = `${doneVal}`;
           }
-          const subLabel = isCircuit ? `Vòng ${setIdx + 1}` : `Hiệp ${setIdx + 1}`;
-          return `<button type="button" class="set-btn ${stateCls}" data-action="tap-set" data-ex-id="${ex.id}" data-ex-idx="${exIdx}" data-set-idx="${setIdx}">
-            <span>${mainLabel}</span>
-            <span class="set-sub">${subLabel}</span>
+
+          let captionLabel = `Hiệp ${setIdx + 1}`;
+          if (stateCls === "partial") {
+            captionLabel = `${doneVal}/${targetNum}`;
+          } else if (isCircuit) {
+            captionLabel = `Vòng ${setIdx + 1}`;
+          } else if (ex.unilateral) {
+            captionLabel = `H${setIdx + 1} · T/P`;
+          } else if (presc.weight > 0) {
+            captionLabel = `${presc.weight}kg`;
+          }
+
+          return `<button type="button" class="set-slot ${stateCls} ${isNextSet ? "next-up" : ""}" data-action="tap-set" data-ex-id="${ex.id}" data-ex-idx="${exIdx}" data-set-idx="${setIdx}" aria-label="Hiệp ${setIdx + 1}">
+            <span class="set-circle">${circleLabel}</span>
+            <span class="set-caption">${captionLabel}</span>
           </button>`;
         })
         .join("");
@@ -234,59 +267,77 @@ export function renderWorkoutView({
         ex.trackingType === "emom" ||
         ex.trackingType === "interval" ||
         ex.trackingType === "timed_hold"
-          ? `<button type="button" class="btn btn-sm btn-primary" data-action="run-auto-timer" data-ex-id="${ex.id}">
-              ▶ ${ex.unilateral ? `Tự động 2 Bên (${presc.sets} hiệp × Trái/Phải)` : `Chạy đồng hồ tự động (${presc.sets} hiệp)`}
+          ? `<button type="button" class="tool-pill primary" data-action="run-auto-timer" data-ex-id="${ex.id}">
+              ${ICONS.play}
+              <span>${ex.unilateral ? "Đếm 2 bên" : "Đếm giờ"}</span>
             </button>`
           : "";
 
       const tempoBtn = hasTempo
-        ? `<button type="button" class="btn btn-sm ${isTempoPlaying ? "btn-primary" : ""}" data-action="toggle-tempo" data-ex-id="${ex.id}" data-tempo="${escapeHtml(ex.tempo)}">
-            ${isTempoPlaying ? `⏹ Dừng Tempo (${escapeHtml(sessionDraft.tempoStatusText)})` : `🔊 Nhịp Tempo ${escapeHtml(ex.tempo)}`}
+        ? `<button type="button" class="tool-pill ${isTempoPlaying ? "active" : ""}" data-action="toggle-tempo" data-ex-id="${ex.id}" data-tempo="${escapeHtml(ex.tempo)}" title="Nhịp đếm Tempo">
+            ${isTempoPlaying ? ICONS.stop : ICONS.metronome}
+            <span class="tempo-btn-label">${escapeHtml(isTempoPlaying && sessionDraft.tempoStatusText ? sessionDraft.tempoStatusText : ex.tempo)}</span>
           </button>`
         : "";
 
-      const rirSelector =
+      const rirInlineHtml =
         ex.trackingType !== "interval" && ex.trackingType !== "emom"
-          ? `<div class="rir-bar">
-              <span class="rir-label">RIR thực tế (Chuẩn RIR ${ex.targetRir ?? 1}):</span>
-              <div class="rir-chips">
+          ? `<div class="rir-inline">
+              <span class="rir-tag" title="Chuẩn mục tiêu: RIR ${ex.targetRir ?? 1}">RIR (chuẩn ${ex.targetRir ?? 1})</span>
+              <div class="rir-seg" role="group" aria-label="RIR thực tế">
                 ${[0, 1, 2, 3]
                   .map((r) => {
                     const sel = Number(sessionDraft.rirSelections[ex.id]) === r ? "selected" : "";
                     const txt = r === 3 ? "3+" : String(r);
-                    return `<button type="button" class="chip-btn tabular ${sel}" data-action="pick-rir" data-ex-id="${ex.id}" data-rir="${r}">RIR ${txt}</button>`;
+                    return `<button type="button" class="rir-seg-btn ${sel}" data-action="pick-rir" data-ex-id="${ex.id}" data-rir="${r}">${txt}</button>`;
                   })
                   .join("")}
               </div>
             </div>`
+          : `<span></span>`;
+
+      const stageShort =
+        Array.isArray(ex.cues) && ex.cues.length > 1
+          ? `GĐ ${presc.stageIndex + 1}/${ex.cues.length} · `
+          : "";
+      const confirmShort =
+        ex.trackingType !== "interval" && ex.trackingType !== "emom" && !isDeload
+          ? `XN ${presc.confirmCount}/${presc.confirmNeeded} · `
           : "";
 
       return `<div class="exercise-row ${isActiveCircuitRow ? "active-circuit" : ""}">
-        <div class="exercise-top">
-          <div>
-            <h3 class="exercise-name">${escapeHtml(ex.name)}</h3>
-            <div class="exercise-meta">
-              ${weightBadge}
-              <span class="badge">${presc.sets} x ${escapeHtml(unitTarget)}</span>
-              <span class="badge">Tempo: ${escapeHtml(ex.tempo || "Chuẩn")}</span>
-              <span class="badge">${isCircuit ? (exIdx === day.exercises.length - 1 ? `Nghỉ vòng ${presc.restSec}s` : "Chuyển bài liền") : `Nghỉ ${presc.restSec}s`}</span>
-              ${stageBadge}
-              ${confirmBadge}
+        <div class="ex-header">
+          <div class="ex-title-wrap">
+            <h2 class="exercise-name">
+              <span class="ex-index">${exIdx + 1}</span>
+              <span>${escapeHtml(ex.name)}</span>
+            </h2>
+            <div class="ex-spec-line">
+              ${weightPillHtml}
+              <span class="spec-dot">·</span>
+              <span>${presc.sets}×${escapeHtml(unitShort)}${ex.unilateral ? "/bên" : ""}</span>
+              <span class="spec-dot">·</span>
+              <span>${restSpec}</span>
             </div>
           </div>
-          <button type="button" class="btn btn-sm" data-action="quick-adjust-weight" data-ex-id="${ex.id}">Sửa kg</button>
+          <div class="ex-quick-tools">
+            ${autoTimerBtn}
+            ${tempoBtn}
+          </div>
         </div>
         ${loadingHint ? `<div class="plate-hint">${escapeHtml(loadingHint)}</div>` : ""}
-        <div style="font-size:12px;font-weight:600;color:var(--state-pass-fg);">
-          ↻ ${escapeHtml(presc.progressionPreview)}
+        ${presc.activeCue ? `<p class="ex-cue">${escapeHtml(presc.activeCue)}</p>` : ""}
+        <div class="sets-track">${setsButtons}</div>
+        <div class="ex-footer">
+          ${rirInlineHtml}
+          <details class="prog-details" ${sessionDraft.playgroundBackup ? "open" : ""}>
+            <summary class="prog-summary">
+              ${ICONS.refresh}
+              <span>${stageShort}${confirmShort}Tăng tiến ▾</span>
+            </summary>
+            <div class="prog-rule-body">${escapeHtml(presc.progressionPreview)}</div>
+          </details>
         </div>
-        ${presc.activeCue ? `<div class="cue-box">${escapeHtml(presc.activeCue)}</div>` : ""}
-        <div class="row-actions">
-          ${autoTimerBtn}
-          ${tempoBtn}
-        </div>
-        <div class="sets-grid">${setsButtons}</div>
-        ${rirSelector}
       </div>`;
     })
     .join("");
@@ -302,54 +353,44 @@ export function renderWorkoutView({
     ${reportHtml}
     ${alertHtml}
 
-    <div class="panel">
-      <div class="panel-header">
-        <div>
-          <h2 class="panel-title">${escapeHtml(program.name)}</h2>
-          <div style="font-size:12px;color:var(--text-secondary);margin-top:2px;">
-            Ước tính ~${day.estimatedMinutes || 45} phút · Chạm ô hiệp để tích hoàn thành (chạm tiếp để giảm 1 rep nếu hụt)
-          </div>
-        </div>
-        <div class="row-actions">
-          ${isDeload ? `<span class="badge badge-caution">TUẦN DELOAD (-1/3 SETS & REPS · GIỮ 100% TẠ)</span>` : ""}
-          ${isCircuit ? `<span class="badge badge-info">CHẾ ĐỘ CIRCUIT 1→2→3</span>` : ""}
-        </div>
+    <section class="session-strip" aria-label="Điều khiển buổi tập">
+      <div class="session-selectors">
+        <select id="sel-active-week" class="compact-select" aria-label="Chọn tuần hiện tại">${weekOptions}</select>
+        <select id="sel-active-day" class="compact-select" aria-label="Chọn buổi tập hôm nay">${dayOptions}</select>
       </div>
-      <div class="panel-body" style="display:flex;flex-direction:column;gap:12px;">
-        <div class="form-grid">
-          <div class="field">
-            <label class="field-label" for="sel-active-week">Chọn Tuần hiện tại</label>
-            <select id="sel-active-week">${weekOptions}</select>
-          </div>
-          <div class="field">
-            <label class="field-label" for="sel-active-day">Chọn Buổi tập hôm nay</label>
-            <select id="sel-active-day">${dayOptions}</select>
-          </div>
+      <div class="session-subbar">
+        <div class="session-meta">
+          <span>~${day.estimatedMinutes || 45}p · ${day.exercises.length} bài</span>
+          ${isDeload ? `<span class="badge badge-caution">Deload -1/3 · 100% tạ</span>` : ""}
+          ${isCircuit ? `<span class="badge badge-info">Circuit 1→2→3</span>` : ""}
         </div>
-        <div class="row-actions">
-          <button type="button" class="btn btn-sm" data-action="toggle-warmup">
-            ${sessionDraft.warmupOpen ? "▲ Thu gọn Khởi động bắt buộc" : "▼ Xem quy trình Khởi động 5-7 phút"}
+        <div class="row-actions" style="gap:6px;">
+          <button type="button" class="tool-pill ${sessionDraft.warmupOpen ? "active" : ""}" data-action="toggle-warmup">
+            ${ICONS.flame}
+            <span>Khởi động</span>
           </button>
-          <button type="button" class="btn btn-sm" data-action="simulate-pass-session" title="Chạy thử mô phỏng đạt chuẩn buổi này để xem tạ/reps tự động tăng mà không lưu vào lịch sử">
-            ⚡ Mô phỏng đạt chuẩn +1 lần (Playground)
+          <button type="button" class="tool-pill" data-action="simulate-pass-session" title="Chạy thử mô phỏng đạt chuẩn +1 buổi">
+            ${ICONS.zap}
+            <span>Tập thử +1</span>
           </button>
           ${
             sessionDraft.playgroundBackup
-              ? `<button type="button" class="btn btn-sm badge-caution" data-action="restore-playground">
-                  ↺ Thoát Mô phỏng (Về số thực tế)
+              ? `<button type="button" class="tool-pill caution" data-action="restore-playground">
+                  ${ICONS.rotateCcw}
+                  <span>Thoát thử</span>
                 </button>`
               : ""
           }
         </div>
-        ${
-          sessionDraft.warmupOpen
-            ? `<ul style="margin:4px 0 0 18px;padding:0;font-size:13px;color:var(--text-secondary);">
-                ${(program.warmup || []).map((w) => `<li>${escapeHtml(w)}</li>`).join("")}
-              </ul>`
-            : ""
-        }
       </div>
-    </div>
+      ${
+        sessionDraft.warmupOpen
+          ? `<ul class="warmup-drawer">
+              ${(program.warmup || []).map((w) => `<li>${escapeHtml(w)}</li>`).join("")}
+            </ul>`
+          : ""
+      }
+    </section>
 
     <div class="panel divider-list">
       ${exercisesHtml}
@@ -357,15 +398,16 @@ export function renderWorkoutView({
 
     <div class="panel">
       <div class="panel-header">
-        <h2 class="panel-title">Trạm Kiểm Tra Khớp Cuối Buổi (QRH) & Lưu Nhật Ký</h2>
+        <h2 class="panel-title">Kiểm Tra Khớp Cuối Buổi (QRH) & Lưu Nhật Ký</h2>
       </div>
       <div class="panel-body" style="display:flex;flex-direction:column;gap:12px;">
-        <div style="font-size:13px;color:var(--text-secondary);">
-          Nếu hôm nay có khớp nào hơi căng tức, hãy chạm đánh dấu để buổi tới hệ thống tự khóa tăng tạ và nhắc phương án bảo vệ (nếu êm ái hoàn toàn, để trống):
+        <div style="font-size:12.5px;color:var(--text-secondary);">
+          Nếu có khớp hơi căng tức, chạm đánh dấu để buổi tới tự khóa tăng tạ và bật cảnh báo bảo vệ (êm ái hoàn toàn thì để trống):
         </div>
         <div class="row-actions">${jointCheckHtml}</div>
         <button type="button" class="btn btn-primary btn-block" data-action="finish-workout">
-          ✓ Hoàn Tất Buổi Tập & Chuyển Sang Buổi Kế Tiếp
+          ${ICONS.check}
+          <span>Hoàn Tất Buổi Tập & Sang Buổi Kế Tiếp</span>
         </button>
       </div>
     </div>
@@ -414,10 +456,12 @@ export function renderWorkoutView({
     }
 
     if (action === "simulate-pass-session") {
-      const backup = sessionDraft.playgroundBackup || JSON.stringify({
-        exerciseStates: profile.exerciseStates,
-        currentWeek: profile.currentWeek
-      });
+      const backup =
+        sessionDraft.playgroundBackup ||
+        JSON.stringify({
+          exerciseStates: profile.exerciseStates,
+          currentWeek: profile.currentWeek
+        });
       const simReports = [];
       onMutateProfile((p) => {
         if (isDeloadWeekActive(program, p.currentWeek)) {
@@ -507,7 +551,9 @@ export function renderWorkoutView({
       }
       const parsed = Number(input);
       if (Number.isNaN(parsed) || parsed < 0) {
-        window.alert("[Nhập mức tạ] -> [Giá trị không hợp lệ] -> [Nhập số không âm, ví dụ 17 hoặc 5]");
+        window.alert(
+          "[Nhập mức tạ] -> [Giá trị không hợp lệ] -> [Nhập số không âm, ví dụ 17 hoặc 5]"
+        );
         return;
       }
       onMutateProfile((p) => {
@@ -533,11 +579,11 @@ export function renderWorkoutView({
       sessionDraft.activeTempoExerciseId = exId;
       startTempoPacemaker(tempoStr, ({ phaseLabel, repCount }) => {
         sessionDraft.tempoStatusText = `Rep ${repCount}: ${phaseLabel}`;
-        const liveBtn = container.querySelector(
-          `[data-action="toggle-tempo"][data-ex-id="${exId}"]`
+        const liveLabel = container.querySelector(
+          `[data-action="toggle-tempo"][data-ex-id="${exId}"] .tempo-btn-label`
         );
-        if (liveBtn) {
-          liveBtn.textContent = `⏹ Dừng (${sessionDraft.tempoStatusText})`;
+        if (liveLabel) {
+          liveLabel.textContent = sessionDraft.tempoStatusText;
         }
       });
       onUpdateDraft(sessionDraft);
@@ -695,7 +741,7 @@ export function renderWorkoutView({
       );
       if (!anyLogged) {
         window.alert(
-          "[Lưu Buổi Tập] -> [Chưa có hiệp nào được tích hoàn thành] -> [Chạm vào các ô Hiệp 1, Hiệp 2... để ghi nhận trước khi hoàn tất]"
+          "[Lưu Buổi Tập] -> [Chưa có hiệp nào được tích hoàn thành] -> [Chạm vào các vòng tròn Hiệp 1, Hiệp 2... để ghi nhận trước khi hoàn tất]"
         );
         return;
       }
