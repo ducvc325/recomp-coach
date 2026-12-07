@@ -12,7 +12,8 @@ export function createInitialExerciseState(exercise) {
     stageIndex: 0,
     confirmCount: 0,
     failCount: 0,
-    maintenanceSets: null
+    maintenanceSets: null,
+    backOffReps: exercise.backOff ? Number(exercise.backOff.reps || 10) : 0
   };
 }
 
@@ -159,12 +160,26 @@ export function getEffectivePrescription(
     }
   }
 
+  const rawBackOffReps = Number(
+    state.backOffReps || (exercise.backOff && exercise.backOff.reps) || 10
+  );
+  const effectiveBackOff = exercise.backOff
+    ? {
+        reps: isDeload ? Math.max(4, Math.round((rawBackOffReps * 2) / 3)) : rawBackOffReps,
+        weight: Number(exercise.backOff.weight || 0),
+        restBeforeSec: Number(exercise.backOff.restBeforeSec || 90),
+        tempo: exercise.backOff.tempo || "1-0-1-0",
+        isAmrap: !isDeload
+      }
+    : null;
+
   return {
     sets: baseSets,
     reps: targetReps,
     weight: Number(state.weight || 0),
     workSec: targetWorkSec,
     restSec: targetRestSec,
+    backOff: effectiveBackOff,
     stageIndex: stageIdx,
     activeCue: cuesList[stageIdx],
     confirmCount: state.confirmCount || 0,
@@ -183,7 +198,60 @@ export function getEffectivePrescription(
   };
 }
 
+function applyBackOffProgression(exercise, nextState, completedBackOffReps) {
+  if (!exercise.backOff || completedBackOffReps === null || completedBackOffReps === undefined) {
+    return "";
+  }
+  const doneBo = Number(completedBackOffReps);
+  if (Number.isNaN(doneBo) || doneBo <= 0) {
+    return "";
+  }
+  const curBo = Number(nextState.backOffReps || exercise.backOff.reps || 10);
+  if (doneBo > curBo) {
+    nextState.backOffReps = doneBo;
+  } else if (doneBo >= curBo) {
+    nextState.backOffReps = curBo + 1;
+  } else {
+    nextState.backOffReps = curBo;
+  }
+  return ` · Back-off 0kg: ${doneBo} reps (mục tiêu tới ${nextState.backOffReps}+)`;
+}
+
 export function evaluateExerciseProgression({
+  program,
+  day,
+  exercise,
+  savedState,
+  completedSetValues,
+  completedBackOffReps = null,
+  loggedRir,
+  currentWeek,
+  poorSleepRecent,
+  activeJointAlertIds,
+  equipmentProfile
+}) {
+  const res = evaluateMainExerciseProgression({
+    program,
+    day,
+    exercise,
+    savedState,
+    completedSetValues,
+    loggedRir,
+    currentWeek,
+    poorSleepRecent,
+    activeJointAlertIds,
+    equipmentProfile
+  });
+  if (!isDeloadWeekActive(program, currentWeek)) {
+    const boNote = applyBackOffProgression(exercise, res.nextState, completedBackOffReps);
+    if (boNote) {
+      res.summary += boNote;
+    }
+  }
+  return res;
+}
+
+function evaluateMainExerciseProgression({
   program,
   day,
   exercise,

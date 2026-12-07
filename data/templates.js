@@ -1,7 +1,7 @@
 export const PROGRAM_TEMPLATES = [
   {
     id: "recomp_v8_male_39",
-    templateVersion: 14,
+    templateVersion: 15,
     name: "Recomp & Ring Skills V8 (Nam 39+ — Bản chuẩn cá nhân)",
     audience: "Nam 39 tuổi | 170cm - 70kg | Giáo viên | Tăng cơ giảm mỡ, Ring Skills & Bảo vệ cột sống",
     cycleWeeks: 4,
@@ -38,9 +38,15 @@ export const PROGRAM_TEMPLATES = [
             tempo: "3-0-1-1",
             targetRir: 1,
             confirmNeeded: 2,
+            backOff: {
+              reps: 10,
+              weight: 0,
+              restBeforeSec: 90,
+              tempo: "1-0-1-0"
+            },
             jointTags: ["vertical_pull"],
             cues: [
-              "Giai đoạn 1: Nắm Monkey Grip, bẻ cong thanh xà, đập cùi chỏ xuống sườn. Đủ 3x6 trong 2 buổi -> tự cộng +1kg và lùi về 3x4 (Trần: 20kg).",
+              "Giai đoạn 1: Nắm Monkey Grip, bẻ cong thanh xà, đập cùi chỏ xuống sườn. Xong các hiệp tạ nặng nghỉ 90s tháo hết tạ kéo thêm 1 hiệp Back-off xả cơ (0kg, Tempo 1-0-1-0).",
               "Giai đoạn 2 (Đỉnh 20kg): Giữ 20kg, dừng tĩnh 1s khi cằm qua xà, rút nghỉ còn 150s (hoặc chuyển Archer Pull-up trên Ring).",
               "Giai đoạn 3 (Bảo toàn 40+): Duy trì 2 hiệp x 6 reps @ 20kg sắc nét để giữ trọn cơ xô."
             ]

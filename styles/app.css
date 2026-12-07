@@ -417,6 +417,18 @@ input[type="number"],
   padding: 2px 0;
 }
 
+.backoff-sep {
+  width: 1px;
+  height: 38px;
+  background-color: var(--border-subtle);
+  align-self: center;
+  margin: 0 2px;
+}
+
+.backoff-slot:not(.done):not(.partial) .set-circle {
+  border-style: dashed;
+}
+
 .set-slot {
   background: transparent;
   border: none;

@@ -58,7 +58,7 @@ export function renderBuilderView({ container, profile, onMutateProfile, onReset
                 <div>
                   <strong>${escapeHtml(ex.name)}</strong>
                   <div style="font-size:12px;color:var(--text-secondary);">
-                    ${ex.sets} hiệp × ${ex.trackingType === "timed_hold" ? `${ex.workSec}s` : `${ex.reps} reps`} ·
+                    ${ex.sets} hiệp × ${ex.trackingType === "timed_hold" ? `${ex.workSec}s` : `${ex.reps} reps`}${ex.backOff ? ` + 1 hiệp Back-off xả cơ (${ex.backOff.reps}+ reps @ ${ex.backOff.weight || 0}kg)` : ""} ·
                     Tạ gốc: ${ex.weight || 0}kg (Bước +${ex.stepKg || 0}kg, Trần ${ex.maxSafeWeight || 0}kg) ·
                     Tempo: ${escapeHtml(ex.tempo || "Chuẩn")}
                   </div>
@@ -423,6 +423,18 @@ function openExerciseEditorModal({ slot, existing, onSave }) {
             Bài đếm giờ Từng Bên (Tự đếm Bên Trái → 10s đổi bên → Bên Phải cho mỗi hiệp, ví dụ Side Plank)
           </label>
         </div>
+        <div class="form-grid">
+          <div class="field">
+            <label style="display:flex;align-items:center;gap:8px;font-size:13px;cursor:pointer;margin-top:6px;">
+              <input id="m-ex-backoff" type="checkbox" style="width:18px;min-height:18px;" ${ex.backOff ? "checked" : ""} />
+              Thêm 1 hiệp Back-off xả cơ 0kg ở cuối bài
+            </label>
+          </div>
+          <div class="field">
+            <label class="field-label" for="m-ex-backoff-reps">Mục tiêu Reps hiệp Back-off</label>
+            <input id="m-ex-backoff-reps" type="number" min="4" max="40" value="${(ex.backOff && ex.backOff.reps) || 10}" />
+          </div>
+        </div>
         <div class="field">
           <label class="field-label" for="m-ex-cue">Ghi chú kỹ thuật (mỗi giai đoạn 1 dòng)</label>
           <textarea id="m-ex-cue" rows="3">${escapeHtml((ex.cues || [""]).join("\n"))}</textarea>
@@ -453,12 +465,23 @@ function openExerciseEditorModal({ slot, existing, onSave }) {
       .map((s) => s.trim())
       .filter(Boolean);
 
+    const hasBackOffChecked = slot.querySelector("#m-ex-backoff").checked;
+    const backOffRepsVal = Math.max(4, Number(slot.querySelector("#m-ex-backoff-reps").value || 10));
+
     onSave({
       ...ex,
       name,
       trackingType: slot.querySelector("#m-ex-type").value,
       unilateral: slot.querySelector("#m-ex-unilateral").checked,
       switchSideSec: 10,
+      backOff: hasBackOffChecked
+        ? {
+            reps: backOffRepsVal,
+            weight: 0,
+            restBeforeSec: 90,
+            tempo: "1-0-1-0"
+          }
+        : null,
       equipment: slot.querySelector("#m-ex-eq").value,
       sets: Math.max(1, Number(slot.querySelector("#m-ex-sets").value || 3)),
       reps: repsVal,

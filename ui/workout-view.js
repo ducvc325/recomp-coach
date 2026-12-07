@@ -58,6 +58,7 @@ export function createWorkoutSessionDraft(profile) {
   const currentWeek = Number(profile.currentWeek || 1);
 
   const exerciseProgress = {};
+  const backOffProgress = {};
   const rirSelections = {};
 
   for (const ex of day.exercises) {
@@ -70,6 +71,9 @@ export function createWorkoutSessionDraft(profile) {
       profile.equipmentProfile
     );
     exerciseProgress[ex.id] = Array(presc.sets).fill(null);
+    if (presc.backOff) {
+      backOffProgress[ex.id] = null;
+    }
     rirSelections[ex.id] = ex.targetRir ?? 1;
   }
 
@@ -81,6 +85,7 @@ export function createWorkoutSessionDraft(profile) {
     startedAt: new Date().toISOString(),
     warmupOpen: false,
     exerciseProgress,
+    backOffProgress,
     rirSelections,
     selectedJointIssueIds: [],
     activeTempoExerciseId: null,
@@ -176,8 +181,15 @@ export function renderWorkoutView({
         profile.equipmentProfile
       );
       const progressArr = sessionDraft.exerciseProgress[ex.id] || Array(presc.sets).fill(null);
-      const isExComplete =
+      const hasBackOff = Boolean(presc.backOff);
+      const backOffVal =
+        hasBackOff && sessionDraft.backOffProgress
+          ? sessionDraft.backOffProgress[ex.id] ?? null
+          : null;
+      const mainSetsDone =
         progressArr.length > 0 && progressArr.every((v) => v !== null && Number(v) > 0);
+      const isExComplete =
+        mainSetsDone && (!hasBackOff || (backOffVal !== null && Number(backOffVal) > 0));
       const firstPendingIdx = progressArr.findIndex((v) => v === null);
       const loadingHint = computeLoadingHint(ex, presc.weight, profile.equipmentProfile);
       const hasTempo = Boolean(parseTempoSpec(ex.tempo));
@@ -265,6 +277,34 @@ export function renderWorkoutView({
         })
         .join("");
 
+      let backOffBtnHtml = "";
+      if (hasBackOff) {
+        const boTarget = presc.backOff.reps;
+        const isNextBackOff = firstPendingIdx === -1 && backOffVal === null;
+        let boStateCls = "";
+        let boCircleLabel = `${boTarget}${presc.backOff.isAmrap ? "+" : ""}`;
+        let boCaption = `${presc.backOff.weight}kg · Xả`;
+        if (backOffVal !== null) {
+          boCircleLabel = `${backOffVal}`;
+          if (backOffVal >= boTarget) {
+            boStateCls = "done";
+          } else {
+            boStateCls = "partial";
+            boCaption = `${backOffVal}/${boTarget} · Xả`;
+          }
+        }
+        backOffBtnHtml = `
+          <span class="backoff-sep" aria-hidden="true"></span>
+          <button type="button" class="set-slot backoff-slot ${boStateCls} ${isNextBackOff ? "next-up" : ""}" data-action="tap-backoff" data-ex-id="${ex.id}" data-ex-idx="${exIdx}" aria-label="Hiệp Back-off xả cơ" title="Hiệp Back-off xả cơ (Tempo ${escapeHtml(presc.backOff.tempo)}). Chạm lần 2 để sửa số reps thực tế.">
+            <span class="set-circle">${boCircleLabel}</span>
+            <span class="set-caption">${boCaption}</span>
+          </button>`;
+      }
+
+      const backOffSpecText = hasBackOff
+        ? ` + 1×${presc.backOff.reps}${presc.backOff.isAmrap ? "+" : ""} xả ${presc.backOff.weight}kg`
+        : "";
+
       const autoTimerBtn =
         ex.trackingType === "emom" ||
         ex.trackingType === "interval" ||
@@ -323,7 +363,7 @@ export function renderWorkoutView({
             <div class="ex-spec-line">
               ${weightPillHtml}
               <span class="spec-dot">·</span>
-              <span>${presc.sets}×${escapeHtml(unitShort)}${ex.unilateral ? "/bên" : ""}</span>
+              <span>${presc.sets}×${escapeHtml(unitShort)}${ex.unilateral ? "/bên" : ""}${backOffSpecText}</span>
               <span class="spec-dot">·</span>
               <span>${restSpec}</span>
             </div>
@@ -335,7 +375,7 @@ export function renderWorkoutView({
         </div>
         ${loadingHint ? `<div class="plate-hint">${escapeHtml(loadingHint)}</div>` : ""}
         ${presc.activeCue ? `<p class="ex-cue">${escapeHtml(presc.activeCue)}</p>` : ""}
-        <div class="sets-track">${setsButtons}</div>
+        <div class="sets-track">${setsButtons}${backOffBtnHtml}</div>
         <div class="ex-footer">
           ${rirInlineHtml}
           <details class="prog-details" ${sessionDraft.playgroundBackup ? "open" : ""}>
@@ -353,7 +393,16 @@ export function renderWorkoutView({
   const totalExercises = day.exercises.length;
   const completedExercises = day.exercises.filter((ex) => {
     const arr = sessionDraft.exerciseProgress[ex.id];
-    return Array.isArray(arr) && arr.length > 0 && arr.every((v) => v !== null && Number(v) > 0);
+    const mainDone =
+      Array.isArray(arr) && arr.length > 0 && arr.every((v) => v !== null && Number(v) > 0);
+    if (!mainDone) {
+      return false;
+    }
+    if (ex.backOff) {
+      const bo = sessionDraft.backOffProgress ? sessionDraft.backOffProgress[ex.id] : null;
+      return bo !== null && bo !== undefined && Number(bo) > 0;
+    }
+    return true;
   }).length;
   const estimatedMinutes = isDeload
     ? Math.max(15, Math.round(((day.estimatedMinutes || 45) * 2) / 3))
@@ -511,6 +560,7 @@ export function renderWorkoutView({
             exercise: ex,
             savedState: curState,
             completedSetValues: perfectSets,
+            completedBackOffReps: prescSim.backOff ? prescSim.backOff.reps : null,
             loggedRir: ex.targetRir ?? 1,
             currentWeek: p.currentWeek,
             poorSleepRecent: false,
@@ -731,6 +781,19 @@ export function renderWorkoutView({
               );
             }
           }
+        } else if (
+          allSetsDone &&
+          presc.backOff &&
+          (!sessionDraft.backOffProgress ||
+            sessionDraft.backOffProgress[exId] === null ||
+            sessionDraft.backOffProgress[exId] === undefined)
+        ) {
+          startRestCountdown(
+            presc.backOff.restBeforeSec,
+            `Nghỉ tháo tạ → Back-off ${presc.backOff.weight}kg · ${ex.name}`,
+            (st, ctrl) => onShowTimerDock(st, ctrl),
+            () => onClearTimerDock()
+          );
         } else if (allSetsDone && nextEx && transitionSec > 0) {
           startRestCountdown(
             Math.max(transitionSec, presc.restSec || 0),
@@ -752,15 +815,73 @@ export function renderWorkoutView({
       return;
     }
 
+    if (action === "tap-backoff") {
+      unlockAudioAndWakeLock();
+      const exId = btn.dataset.exId;
+      const exIdx = Number(btn.dataset.exIdx);
+      const ex = day.exercises[exIdx];
+      const presc = getEffectivePrescription(
+        program,
+        day,
+        ex,
+        profile.exerciseStates[ex.id],
+        currentWeek,
+        profile.equipmentProfile
+      );
+      if (!presc.backOff) {
+        return;
+      }
+      if (!sessionDraft.backOffProgress) {
+        sessionDraft.backOffProgress = {};
+      }
+      const curBo = sessionDraft.backOffProgress[exId] ?? null;
+      if (curBo === null) {
+        sessionDraft.backOffProgress[exId] = presc.backOff.reps;
+        const transitionSec = Number(
+          (profile.audioSettings && profile.audioSettings.transitionSeconds) || 75
+        );
+        const nextEx = day.exercises[exIdx + 1];
+        if (nextEx && transitionSec > 0) {
+          startRestCountdown(
+            transitionSec,
+            `Chuyển bài → ${nextEx.name}`,
+            (st, ctrl) => onShowTimerDock(st, ctrl),
+            () => onClearTimerDock()
+          );
+        }
+      } else {
+        const input = window.prompt(
+          `Nhập số reps Back-off (${presc.backOff.weight}kg) thực tế đạt được (nhập 0 để bỏ tích):`,
+          String(curBo)
+        );
+        if (input === null) {
+          return;
+        }
+        const parsed = Math.round(Number(input));
+        if (Number.isNaN(parsed) || parsed < 0) {
+          window.alert(
+            "[Hiệp Back-off] -> [Số reps không hợp lệ] -> [Nhập số nguyên không âm, hoặc 0 để bỏ tích]"
+          );
+          return;
+        }
+        sessionDraft.backOffProgress[exId] = parsed === 0 ? null : parsed;
+      }
+      onUpdateDraft(sessionDraft);
+      return;
+    }
+
     if (action === "finish-workout") {
       stopActiveTimer();
       stopTempoPacemaker();
       onClearTimerDock();
 
-      const anyLogged = Object.values(sessionDraft.exerciseProgress).some((arr) =>
+      const anyMainLogged = Object.values(sessionDraft.exerciseProgress).some((arr) =>
         arr.some((v) => v !== null && v > 0)
       );
-      if (!anyLogged) {
+      const anyBackOffLogged = Object.values(sessionDraft.backOffProgress || {}).some(
+        (v) => v !== null && v > 0
+      );
+      if (!anyMainLogged && !anyBackOffLogged) {
         window.alert(
           "[Lưu Buổi Tập] -> [Chưa có hiệp nào được tích hoàn thành] -> [Chạm vào các vòng tròn Hiệp 1, Hiệp 2... để ghi nhận trước khi hoàn tất]"
         );
@@ -793,12 +914,17 @@ export function renderWorkoutView({
             p.equipmentProfile
           );
 
+          const boRaw = sessionDraft.backOffProgress
+            ? sessionDraft.backOffProgress[ex.id] ?? null
+            : null;
+
           const result = evaluateExerciseProgression({
             program,
             day,
             exercise: ex,
             savedState: curState,
             completedSetValues: normalizedArr,
+            completedBackOffReps: boRaw,
             loggedRir: sessionDraft.rirSelections[ex.id],
             currentWeek,
             poorSleepRecent: poorSleep,
@@ -808,11 +934,15 @@ export function renderWorkoutView({
 
           p.exerciseStates[ex.id] = result.nextState;
           reportItems.push({ badgeType: result.badgeType, summary: result.summary });
+          const loggedSets =
+            prescBefore.backOff && boRaw !== null && Number(boRaw) > 0
+              ? [...normalizedArr, `${boRaw} (xả ${prescBefore.backOff.weight}kg)`]
+              : normalizedArr;
           logExercises.push({
             exerciseId: ex.id,
             name: ex.name,
             weight: prescBefore.weight,
-            sets: normalizedArr,
+            sets: loggedSets,
             rir: sessionDraft.rirSelections[ex.id]
           });
         }

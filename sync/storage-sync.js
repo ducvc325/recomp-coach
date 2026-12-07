@@ -52,6 +52,7 @@ export function upgradeProfileBuiltInTemplate(profile) {
       targetEx.maxSafeWeight = tplEx.maxSafeWeight;
       targetEx.restSec = tplEx.restSec;
       targetEx.confirmNeeded = tplEx.confirmNeeded;
+      targetEx.backOff = tplEx.backOff ? cloneDeep(tplEx.backOff) : null;
       targetEx.cues = cloneDeep(tplEx.cues);
 
       if (!profile.exerciseStates) {
@@ -63,6 +64,9 @@ export function upgradeProfileBuiltInTemplate(profile) {
       } else {
         if (tplEx.id === "v8_wpu" && oldSets === 6 && st.reps < 4) {
           st.reps = tplEx.reps;
+        }
+        if (tplEx.backOff && !st.backOffReps) {
+          st.backOffReps = Number(tplEx.backOff.reps || 10);
         }
         if ((st.stageIndex || 0) === 0 && tplEx.id === "v8_diamond" && st.restSec < 90) {
           st.restSec = 90;
