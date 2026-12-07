@@ -176,6 +176,8 @@ export function renderWorkoutView({
         profile.equipmentProfile
       );
       const progressArr = sessionDraft.exerciseProgress[ex.id] || Array(presc.sets).fill(null);
+      const isExComplete =
+        progressArr.length > 0 && progressArr.every((v) => v !== null && Number(v) > 0);
       const firstPendingIdx = progressArr.findIndex((v) => v === null);
       const loadingHint = computeLoadingHint(ex, presc.weight, profile.equipmentProfile);
       const hasTempo = Boolean(parseTempoSpec(ex.tempo));
@@ -274,42 +276,48 @@ export function renderWorkoutView({
           : "";
 
       const tempoBtn = hasTempo
-        ? `<button type="button" class="tool-pill ${isTempoPlaying ? "active" : ""}" data-action="toggle-tempo" data-ex-id="${ex.id}" data-tempo="${escapeHtml(ex.tempo)}" title="Nhịp đếm Tempo">
-            ${isTempoPlaying ? ICONS.stop : ICONS.metronome}
-            <span class="tempo-btn-label">${escapeHtml(isTempoPlaying && sessionDraft.tempoStatusText ? sessionDraft.tempoStatusText : ex.tempo)}</span>
+        ? `<button type="button" class="tool-pill tempo-pill ${isTempoPlaying ? "active" : ""}" data-action="toggle-tempo" data-ex-id="${ex.id}" data-tempo="${escapeHtml(ex.tempo)}" title="Bật/tắt tiếng đếm nhịp Tempo">
+            ${isTempoPlaying ? ICONS.stop : ICONS.volume}
+            <span class="tempo-btn-label">${escapeHtml(isTempoPlaying && sessionDraft.tempoStatusText ? sessionDraft.tempoStatusText : `Nhịp ${ex.tempo}`)}</span>
           </button>`
         : "";
 
       const rirInlineHtml =
         ex.trackingType !== "interval" && ex.trackingType !== "emom"
-          ? `<div class="rir-inline">
-              <span class="rir-tag" title="Chuẩn mục tiêu: RIR ${ex.targetRir ?? 1}">RIR (chuẩn ${ex.targetRir ?? 1})</span>
-              <div class="rir-seg" role="group" aria-label="RIR thực tế">
-                ${[0, 1, 2, 3]
-                  .map((r) => {
-                    const sel = Number(sessionDraft.rirSelections[ex.id]) === r ? "selected" : "";
-                    const txt = r === 3 ? "3+" : String(r);
-                    return `<button type="button" class="rir-seg-btn ${sel}" data-action="pick-rir" data-ex-id="${ex.id}" data-rir="${r}">${txt}</button>`;
-                  })
-                  .join("")}
-              </div>
-            </div>`
+          ? isDeload
+            ? `<span class="deload-rir-note">Deload: Dừng nhẹ dư 3–4 nhịp (Không chấm RIR)</span>`
+            : `<div class="rir-inline">
+                <span class="rir-tag" title="Chuẩn mục tiêu: RIR ${ex.targetRir ?? 1}">RIR (chuẩn ${ex.targetRir ?? 1})</span>
+                <div class="rir-seg" role="group" aria-label="RIR thực tế">
+                  ${[0, 1, 2, 3]
+                    .map((r) => {
+                      const sel = Number(sessionDraft.rirSelections[ex.id]) === r ? "selected" : "";
+                      const txt = r === 3 ? "3+" : String(r);
+                      return `<button type="button" class="rir-seg-btn ${sel}" data-action="pick-rir" data-ex-id="${ex.id}" data-rir="${r}">${txt}</button>`;
+                    })
+                    .join("")}
+                </div>
+              </div>`
           : `<span></span>`;
 
       const stageShort =
         Array.isArray(ex.cues) && ex.cues.length > 1
           ? `GĐ ${presc.stageIndex + 1}/${ex.cues.length} · `
           : "";
+      const confirmNeedDisplay =
+        ex.trackingType === "emom" ? Number(ex.confirmNeeded || 3) : presc.confirmNeeded;
       const confirmShort =
-        ex.trackingType !== "interval" && ex.trackingType !== "emom" && !isDeload
-          ? `XN ${presc.confirmCount}/${presc.confirmNeeded} · `
+        ex.trackingType !== "interval"
+          ? isDeload
+            ? `Bảo lưu XN ${presc.confirmCount}/${confirmNeedDisplay} · `
+            : `XN ${presc.confirmCount}/${confirmNeedDisplay} · `
           : "";
 
       return `<div class="exercise-row ${isActiveCircuitRow ? "active-circuit" : ""}">
         <div class="ex-header">
           <div class="ex-title-wrap">
             <h2 class="exercise-name">
-              <span class="ex-index">${exIdx + 1}</span>
+              <span class="ex-index ${isExComplete ? "done" : ""}">${isExComplete ? "✓" : exIdx + 1}</span>
               <span>${escapeHtml(ex.name)}</span>
             </h2>
             <div class="ex-spec-line">
@@ -342,6 +350,15 @@ export function renderWorkoutView({
     })
     .join("");
 
+  const totalExercises = day.exercises.length;
+  const completedExercises = day.exercises.filter((ex) => {
+    const arr = sessionDraft.exerciseProgress[ex.id];
+    return Array.isArray(arr) && arr.length > 0 && arr.every((v) => v !== null && Number(v) > 0);
+  }).length;
+  const estimatedMinutes = isDeload
+    ? Math.max(15, Math.round(((day.estimatedMinutes || 45) * 2) / 3))
+    : day.estimatedMinutes || 45;
+
   const jointCheckHtml = JOINT_QRH_CATALOG.map((j) => {
     const checked = sessionDraft.selectedJointIssueIds.includes(j.id) ? "selected" : "";
     return `<button type="button" class="chip-btn ${checked}" data-action="toggle-joint" data-joint-id="${j.id}">
@@ -360,7 +377,11 @@ export function renderWorkoutView({
       </div>
       <div class="session-subbar">
         <div class="session-meta">
-          <span>~${day.estimatedMinutes || 45}p · ${day.exercises.length} bài</span>
+          <span class="badge ${completedExercises === totalExercises && totalExercises > 0 ? "badge-pass" : "badge-info"}">
+            ${completedExercises === totalExercises && totalExercises > 0 ? ICONS.check : ""}
+            <span>Đã xong ${completedExercises}/${totalExercises} bài</span>
+          </span>
+          <span>~${estimatedMinutes}p</span>
           ${isDeload ? `<span class="badge badge-caution">Deload -1/3 · 100% tạ</span>` : ""}
           ${isCircuit ? `<span class="badge badge-info">Circuit 1→2→3</span>` : ""}
         </div>

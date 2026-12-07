@@ -36,6 +36,9 @@ export const ICONS = {
   metronome: svgWrap(
     `<path d="M4 13h3l2.5-6 4 10 2.5-4H20"/>`
   ),
+  volume: svgWrap(
+    `<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.8 5.5a9.5 9.5 0 0 1 0 13"/>`
+  ),
   edit: svgWrap(
     `<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/>`
   ),

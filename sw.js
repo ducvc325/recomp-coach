@@ -1,4 +1,4 @@
-const CACHE_NAME = "recomp-coach-v15";
+const CACHE_NAME = "recomp-coach-v16";
 const CORE_ASSETS = [
   "./",
   "./index.html",

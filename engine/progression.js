@@ -34,7 +34,13 @@ export function describeNextProgressionRule(
 ) {
   const state = { ...createInitialExerciseState(exercise), ...(savedState || {}) };
   if (isDeloadWeekActive(program, currentWeek)) {
-    return "Tuần Deload tự động: Giữ nguyên 100% mức tạ, giảm 1/3 hiệp & reps — khóa tăng/giảm để phục hồi gân khớp.";
+    if (exercise.trackingType === "interval") {
+      return "Tuần Deload tự động: Giảm 1/3 số vòng Cardio để xả mỏi khớp cổ chân và đầu gối.";
+    }
+    const deloadConfirmNeed = Number(
+      exercise.confirmNeeded || (exercise.trackingType === "emom" ? 3 : 2)
+    );
+    return `Tuần Deload tự động: Giữ nguyên 100% mức tạ, giảm 1/3 hiệp & reps — bảo lưu nguyên mốc xác nhận (${state.confirmCount || 0}/${deloadConfirmNeed} buổi) sang chu kỳ kế tiếp.`;
   }
 
   if (exercise.trackingType === "interval") {

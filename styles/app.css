@@ -282,6 +282,10 @@ input[type="number"],
   flex-shrink: 0;
 }
 
+.ex-index.done {
+  color: var(--state-pass-fg);
+}
+
 .ex-spec-line {
   display: flex;
   flex-wrap: wrap;
@@ -356,6 +360,11 @@ input[type="number"],
 
 .tool-pill:hover {
   background-color: var(--bg-interactive-hover);
+}
+
+.tool-pill.tempo-pill {
+  border-color: var(--state-info-border);
+  color: var(--state-info-fg);
 }
 
 .tool-pill.primary,
@@ -499,6 +508,12 @@ input[type="number"],
   font-size: 11.5px;
   font-weight: 600;
   color: var(--text-muted);
+}
+
+.deload-rir-note {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--state-caution-fg);
 }
 
 .rir-seg {
