@@ -1,7 +1,7 @@
 export const PROGRAM_TEMPLATES = [
   {
     id: "recomp_v8_male_39",
-    templateVersion: 17,
+    templateVersion: 18,
     name: "Recomp & Ring Skills V8 (Nam 39+ — Bản chuẩn cá nhân)",
     audience: "Nam 39 tuổi | 170cm - 70kg | Giáo viên | Tăng cơ giảm mỡ, Ring Skills & Bảo vệ cột sống",
     cycleWeeks: 4,
@@ -160,9 +160,9 @@ export const PROGRAM_TEMPLATES = [
       },
       {
         id: "v8_d2",
-        name: "Thứ 3: Lower A — Đùi Trước & Mông (Không Nén Lưng)",
+        name: "Thứ 3: Lower A — Đùi Trước, Mông & Vai Giữa (Không Nén Lưng)",
         workoutStyle: "straight",
-        estimatedMinutes: 50,
+        estimatedMinutes: 55,
         exercises: [
           {
             id: "v8_bss",
@@ -229,6 +229,29 @@ export const PROGRAM_TEMPLATES = [
             jointTags: [],
             cues: [
               "Xuống sâu giãn hết cỡ gân gót 1s, lên đỉnh siết chặt bắp chuối 1s, không nhún lấy đà."
+            ]
+          },
+          {
+            id: "v8_lat_d2",
+            name: "Leaning Lateral Raise (Bay vai nghiêng người - Mỗi bên)",
+            equipment: "dumbbell_single",
+            trackingType: "weighted_reps",
+            sets: 3,
+            reps: 15,
+            minReps: 15,
+            maxReps: 20,
+            weight: 5,
+            stepKg: 1,
+            maxSafeWeight: 7,
+            restSec: 60,
+            tempo: "2-0-1-1",
+            targetRir: 0,
+            confirmNeeded: 2,
+            jointTags: [],
+            cues: [
+              "Giai đoạn 1: Vai giữa tươi trong ngày tập chân — một tay vịn cột nghiêng người, tay kia nắm Monkey Grip dẫn bằng khuỷu tay ném tạ ra xa (5kg đúc -> kịch 3x20 tự sang Giai đoạn 2 nếu chưa lắp đòn 5.5-6kg).",
+              "Giai đoạn 2 (Phá trần với quả 5kg): Giữ nguyên quả 5kg đúc, lên đỉnh ngang vai dừng tĩnh 2 giây (Tempo 2-0-1-2) và hạ chậm 3 giây.",
+              "Giai đoạn 3 (Bảo toàn vai 3D): Duy trì 2 hiệp x 18 reps giữ đỉnh 2s chuẩn mực."
             ]
           },
           {

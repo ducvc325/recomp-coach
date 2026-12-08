@@ -91,6 +91,38 @@ export function upgradeProfileBuiltInTemplate(profile) {
     }
   }
 
+  if (tpl.id === "recomp_v8_male_39" && curVer < 18) {
+    const d2 = profile.activeProgram.days.find((d) => d.id === "v8_d2");
+    const tplD2 = tpl.days.find((d) => d.id === "v8_d2");
+    if (d2 && tplD2) {
+      if (!Array.isArray(d2.exercises)) {
+        d2.exercises = [];
+      }
+      const tplLatD2 = tplD2.exercises.find((e) => e.id === "v8_lat_d2");
+      if (tplLatD2 && !d2.exercises.some((e) => e.id === "v8_lat_d2")) {
+        const pallofIdx = d2.exercises.findIndex((e) => e.id === "v8_pallof");
+        const insertAt = pallofIdx >= 0 ? pallofIdx : d2.exercises.length;
+        d2.exercises.splice(insertAt, 0, cloneDeep(tplLatD2));
+        if (!profile.exerciseStates.v8_lat_d2) {
+          const baseLatState = createInitialExerciseState(tplLatD2);
+          const existingLat = profile.exerciseStates.v8_lat;
+          if (existingLat) {
+            baseLatState.weight = Number(existingLat.weight ?? baseLatState.weight);
+            baseLatState.reps = Number(existingLat.reps ?? baseLatState.reps);
+            baseLatState.stageIndex = Number(existingLat.stageIndex ?? 0);
+            baseLatState.restSec = Number(existingLat.restSec ?? baseLatState.restSec);
+            baseLatState.maintenanceSets = existingLat.maintenanceSets ?? null;
+          }
+          profile.exerciseStates.v8_lat_d2 = baseLatState;
+        }
+      }
+      if (d2.name === "Thứ 3: Lower A — Đùi Trước & Mông (Không Nén Lưng)") {
+        d2.name = tplD2.name;
+      }
+      d2.estimatedMinutes = tplD2.estimatedMinutes;
+    }
+  }
+
   for (let dayIdx = 0; dayIdx < tpl.days.length; dayIdx += 1) {
     const tplDay = tpl.days[dayIdx];
     let targetDay = profile.activeProgram.days.find((d) => d.id === tplDay.id);
