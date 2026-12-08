@@ -1,10 +1,14 @@
 import {
   configureAudioPreferences,
+  isAnyTimerRunning,
+  resumePersistedRestTimer,
+  startTempoPacemaker,
   stopActiveTimer,
   stopTempoPacemaker
 } from "../engine/audio-timers.js";
 import {
   buildSlotKey,
+  formatElapsedSince,
   getCurrentCycle,
   hasDraftActivity,
   serializeSessionDraft
@@ -15,19 +19,23 @@ import {
   loadCloudConfig,
   pushCloudSnapshotQuietly,
   saveAppStore,
+  saveDraftAndQueueCloudSync,
   updateActiveProfile
 } from "../sync/storage-sync.js";
 import { renderBuilderView } from "./builder-view.js";
 import { ICONS } from "./icons.js";
 import { renderProgressView } from "./progress-view.js";
 import { renderSettingsView } from "./settings-view.js";
-import { resolveActiveSessionDraft, renderWorkoutView } from "./workout-view.js";
+import { renderWorkoutView, resolveActiveSessionDraft } from "./workout-view.js";
 
+const appBootTimeMs = Date.now();
 let appStore = null;
 let activeTab = "workout";
 let sessionDraft = null;
 let activeRestController = null;
+let activeCountdownVisible = false;
 let activeTimerTracker = { label: "", maxSec: 1 };
+let activeTempoState = null;
 
 function escapeHtml(str) {
   return String(str ?? "")
@@ -39,9 +47,37 @@ function escapeHtml(str) {
 
 function formatMmSs(totalSec) {
   const sec = Math.max(0, Math.round(totalSec));
-  const m = String(Math.floor(sec / 60)).padStart(2, "0");
+  const h = Math.floor(sec / 3600);
+  const m = Math.floor((sec % 3600) / 60);
   const s = String(sec % 60).padStart(2, "0");
-  return `${m}:${s}`;
+  if (h > 0) {
+    return `${h}:${String(m).padStart(2, "0")}:${s}`;
+  }
+  return `${String(m).padStart(2, "0")}:${s}`;
+}
+
+function findActiveTimedDraft(profile) {
+  if (sessionDraft && !sessionDraft.isReviewMode && sessionDraft.firstActionAt) {
+    return sessionDraft;
+  }
+  const drafts = (profile && profile.sessionDrafts) || {};
+  let best = null;
+  let bestTime = 0;
+  for (const d of Object.values(drafts)) {
+    if (d && d.firstActionAt && hasDraftActivity(d)) {
+      const t = new Date(d.updatedAt || d.firstActionAt).getTime();
+      if (t >= bestTime) {
+        bestTime = t;
+        best = d;
+      }
+    }
+  }
+  return best;
+}
+
+function hasAnyActiveDraft(profile) {
+  const drafts = (profile && profile.sessionDrafts) || {};
+  return Object.values(drafts).some((d) => d && hasDraftActivity(d));
 }
 
 function applyTheme(theme) {
@@ -54,6 +90,9 @@ function applyTheme(theme) {
 }
 
 function updateTopbar() {
+  if (!appStore) {
+    return;
+  }
   const profile = getActiveProfile(appStore);
   const cloudCfg = loadCloudConfig();
   applyTheme(profile.theme);
@@ -64,7 +103,11 @@ function updateTopbar() {
     profile.activeProgram.days[
       Math.min(profile.currentDayIndex || 0, profile.activeProgram.days.length - 1)
     ];
-  document.getElementById("hdr-sub-info").textContent = `Chu kỳ ${getCurrentCycle(profile)} · Tuần ${profile.currentWeek} · ${day ? day.name : ""}`;
+  const timedDraft = findActiveTimedDraft(profile);
+  const elapsedPrefix = timedDraft
+    ? `Đang tập ${formatElapsedSince(timedDraft.firstActionAt)} · `
+    : "";
+  document.getElementById("hdr-sub-info").textContent = `${elapsedPrefix}Chu kỳ ${getCurrentCycle(profile)} · Tuần ${profile.currentWeek} · ${day ? day.name : ""}`;
 
   const syncBadge = document.getElementById("hdr-sync-badge");
   if (cloudCfg.session) {
@@ -82,12 +125,45 @@ function updateTopbar() {
   quickSwitchBtn.style.display = allIds.length > 1 ? "inline-flex" : "none";
 }
 
+function renderTempoDockIfIdle() {
+  if (activeCountdownVisible) {
+    return;
+  }
+  const slot = document.getElementById("timer-dock-slot");
+  if (!activeTempoState) {
+    slot.innerHTML = "";
+    return;
+  }
+  slot.innerHTML = `
+    <div class="timer-dock">
+      <div style="min-width:0;">
+        <div style="font-size:12px;font-weight:600;color:var(--text-secondary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
+          Nhịp ${escapeHtml(activeTempoState.tempoStr)} · ${escapeHtml(activeTempoState.exName)}
+        </div>
+        <div class="timer-digits" id="dock-tempo-status" style="font-size:18px;">${escapeHtml(activeTempoState.statusText || "Đang đếm nhịp...")}</div>
+      </div>
+      <div class="row-actions" style="gap:6px;flex-shrink:0;">
+        <button type="button" class="tool-pill primary" id="dock-stop-tempo">Dừng nhịp</button>
+      </div>
+    </div>
+  `;
+  slot.querySelector("#dock-stop-tempo").addEventListener("click", () => {
+    stopGlobalTempo();
+  });
+}
+
 function showTimerDock(timerState, controller) {
+  activeCountdownVisible = true;
   activeRestController = controller || null;
   const slot = document.getElementById("timer-dock-slot");
   const canAdjust = Boolean(activeRestController);
 
-  if (
+  if (timerState.totalSec && timerState.totalSec >= timerState.remaining) {
+    activeTimerTracker = {
+      label: timerState.label,
+      maxSec: Math.max(1, Number(timerState.totalSec) || 1)
+    };
+  } else if (
     activeTimerTracker.label !== timerState.label ||
     timerState.remaining > activeTimerTracker.maxSec
   ) {
@@ -139,9 +215,160 @@ function showTimerDock(timerState, controller) {
 }
 
 function clearTimerDock() {
+  activeCountdownVisible = false;
   activeRestController = null;
   activeTimerTracker = { label: "", maxSec: 1 };
-  document.getElementById("timer-dock-slot").innerHTML = "";
+  if (activeTempoState) {
+    renderTempoDockIfIdle();
+  } else {
+    document.getElementById("timer-dock-slot").innerHTML = "";
+  }
+}
+
+function toggleGlobalTempo({ exId, exName, tempoStr }) {
+  if (activeTempoState && activeTempoState.exId === exId) {
+    stopGlobalTempo();
+    return;
+  }
+  stopTempoPacemaker();
+  activeTempoState = {
+    exId,
+    exName,
+    tempoStr,
+    statusText: ""
+  };
+  if (sessionDraft && !sessionDraft.isReviewMode) {
+    sessionDraft.activeTempoExerciseId = exId;
+    if (!sessionDraft.firstActionAt) {
+      sessionDraft.firstActionAt = new Date().toISOString();
+      persistDraftToStore(sessionDraft);
+    }
+  }
+  const ok = startTempoPacemaker(tempoStr, ({ phaseLabel, repCount }) => {
+    if (!activeTempoState || activeTempoState.exId !== exId) {
+      return;
+    }
+    const txt = `Rep ${repCount}: ${phaseLabel}`;
+    activeTempoState.statusText = txt;
+    if (sessionDraft) {
+      sessionDraft.activeTempoExerciseId = exId;
+      sessionDraft.tempoStatusText = txt;
+    }
+    const liveBtnLabel = document.querySelector(
+      `[data-action="toggle-tempo"][data-ex-id="${exId}"] .tempo-btn-label`
+    );
+    if (liveBtnLabel) {
+      liveBtnLabel.textContent = txt;
+    }
+    const dockTempoEl = document.getElementById("dock-tempo-status");
+    if (dockTempoEl) {
+      dockTempoEl.textContent = txt;
+    } else if (!activeCountdownVisible) {
+      renderTempoDockIfIdle();
+    }
+  });
+  if (!ok) {
+    activeTempoState = null;
+    return;
+  }
+  renderTempoDockIfIdle();
+  if (activeTab === "workout") {
+    renderActiveTab();
+  }
+}
+
+function stopGlobalTempo() {
+  stopTempoPacemaker();
+  activeTempoState = null;
+  if (sessionDraft) {
+    sessionDraft.activeTempoExerciseId = null;
+    sessionDraft.tempoStatusText = "";
+  }
+  if (!activeCountdownVisible) {
+    document.getElementById("timer-dock-slot").innerHTML = "";
+  }
+  if (activeTab === "workout") {
+    renderActiveTab();
+  }
+}
+
+function persistDraftToStore(draftObj) {
+  const activeProf = getActiveProfile(appStore);
+  if (!activeProf || !draftObj || draftObj.isReviewMode || draftObj.playgroundBackup) {
+    return;
+  }
+  const slotKey = buildSlotKey(
+    draftObj.programId,
+    draftObj.cycle || getCurrentCycle(activeProf),
+    draftObj.week,
+    draftObj.dayId
+  );
+  if (!activeProf.sessionDrafts || typeof activeProf.sessionDrafts !== "object") {
+    activeProf.sessionDrafts = {};
+  }
+  if (hasDraftActivity(draftObj) || draftObj.firstActionAt) {
+    activeProf.sessionDrafts[slotKey] = serializeSessionDraft(draftObj);
+  } else {
+    delete activeProf.sessionDrafts[slotKey];
+  }
+  saveDraftAndQueueCloudSync(appStore);
+}
+
+function recordAutoTimerRound({ originDraft, exId, roundZeroIdx, targetNum }) {
+  const activeProf = getActiveProfile(appStore);
+  if (!activeProf || !originDraft) {
+    return;
+  }
+  const slotKey = buildSlotKey(
+    originDraft.programId,
+    originDraft.cycle || getCurrentCycle(activeProf),
+    originDraft.week,
+    originDraft.dayId
+  );
+  if (!activeProf.sessionDrafts || typeof activeProf.sessionDrafts !== "object") {
+    activeProf.sessionDrafts = {};
+  }
+  const targetDraft =
+    sessionDraft &&
+    buildSlotKey(
+      sessionDraft.programId,
+      sessionDraft.cycle || getCurrentCycle(activeProf),
+      sessionDraft.week,
+      sessionDraft.dayId
+    ) === slotKey &&
+    !sessionDraft.isReviewMode
+      ? sessionDraft
+      : activeProf.sessionDrafts[slotKey] || serializeSessionDraft(originDraft);
+
+  if (!targetDraft.firstActionAt) {
+    targetDraft.firstActionAt = new Date().toISOString();
+  }
+  if (!Array.isArray(targetDraft.exerciseProgress[exId])) {
+    targetDraft.exerciseProgress[exId] = [];
+  }
+  targetDraft.exerciseProgress[exId][roundZeroIdx] = targetNum;
+  activeProf.sessionDrafts[slotKey] = serializeSessionDraft(targetDraft);
+  saveDraftAndQueueCloudSync(appStore);
+
+  if (targetDraft === sessionDraft && activeTab === "workout") {
+    renderActiveTab();
+  } else {
+    updateTopbar();
+  }
+}
+
+function tickLiveWorkoutElapsedUi() {
+  if (!appStore) {
+    return;
+  }
+  const profile = getActiveProfile(appStore);
+  const liveEl = document.getElementById("live-workout-elapsed");
+  if (liveEl && sessionDraft && !sessionDraft.isReviewMode && sessionDraft.firstActionAt) {
+    liveEl.textContent = formatElapsedSince(sessionDraft.firstActionAt);
+  }
+  if (findActiveTimedDraft(profile)) {
+    updateTopbar();
+  }
 }
 
 function renderActiveTab() {
@@ -170,6 +397,13 @@ function renderActiveTab() {
     if (!sessionDraft) {
       sessionDraft = resolveActiveSessionDraft(profile);
     }
+    if (activeTempoState) {
+      sessionDraft.activeTempoExerciseId = activeTempoState.exId;
+      sessionDraft.tempoStatusText = activeTempoState.statusText;
+    } else {
+      sessionDraft.activeTempoExerciseId = null;
+      sessionDraft.tempoStatusText = "";
+    }
     renderWorkoutView({
       container: viewRoot,
       profile,
@@ -177,28 +411,14 @@ function renderActiveTab() {
       onMutateProfile: handleMutate,
       onUpdateDraft(nextDraft) {
         sessionDraft = nextDraft;
-        const activeProf = getActiveProfile(appStore);
-        if (activeProf && nextDraft && !nextDraft.isReviewMode && !nextDraft.playgroundBackup) {
-          const slotKey = buildSlotKey(
-            nextDraft.programId,
-            nextDraft.cycle || getCurrentCycle(activeProf),
-            nextDraft.week,
-            nextDraft.dayId
-          );
-          if (!activeProf.sessionDrafts || typeof activeProf.sessionDrafts !== "object") {
-            activeProf.sessionDrafts = {};
-          }
-          if (hasDraftActivity(nextDraft)) {
-            activeProf.sessionDrafts[slotKey] = serializeSessionDraft(nextDraft);
-          } else {
-            delete activeProf.sessionDrafts[slotKey];
-          }
-          saveAppStore(appStore);
-        }
+        persistDraftToStore(nextDraft);
         renderActiveTab();
       },
       onShowTimerDock: showTimerDock,
-      onClearTimerDock: clearTimerDock
+      onClearTimerDock: clearTimerDock,
+      onToggleGlobalTempo: toggleGlobalTempo,
+      onStopGlobalTempo: stopGlobalTempo,
+      onRecordAutoTimerRound: recordAutoTimerRound
     });
     return;
   }
@@ -221,6 +441,9 @@ function renderActiveTab() {
       profile,
       onMutateProfile: handleMutate,
       onOpenWorkoutSlot({ cycle, week, dayIndex }) {
+        if (sessionDraft && !sessionDraft.isReviewMode) {
+          persistDraftToStore(sessionDraft);
+        }
         updateActiveProfile(appStore, (p) => {
           p.currentCycle = Math.max(1, Number(cycle || 1));
           p.currentWeek = Math.max(1, Number(week || 1));
@@ -265,6 +488,9 @@ function initApp() {
     if (!btn) {
       return;
     }
+    if (sessionDraft && !sessionDraft.isReviewMode) {
+      persistDraftToStore(sessionDraft);
+    }
     activeTab = btn.dataset.tab;
     renderActiveTab();
   });
@@ -274,8 +500,11 @@ function initApp() {
     if (ids.length <= 1) {
       return;
     }
+    if (sessionDraft && !sessionDraft.isReviewMode) {
+      persistDraftToStore(sessionDraft);
+    }
     stopActiveTimer();
-    stopTempoPacemaker();
+    stopGlobalTempo();
     clearTimerDock();
     const curIdx = ids.indexOf(appStore.activeProfileId);
     appStore.activeProfileId = ids[(curIdx + 1) % ids.length];
@@ -300,7 +529,13 @@ function initApp() {
     const hadController = Boolean(navigator.serviceWorker.controller);
     let reloadedForSw = false;
     navigator.serviceWorker.addEventListener("controllerchange", () => {
-      if (hadController && !reloadedForSw) {
+      const safeToReloadImmediately =
+        hadController &&
+        !reloadedForSw &&
+        !isAnyTimerRunning() &&
+        Date.now() - appBootTimeMs < 3500 &&
+        !hasAnyActiveDraft(getActiveProfile(appStore));
+      if (safeToReloadImmediately) {
         reloadedForSw = true;
         window.location.reload();
       }
@@ -309,6 +544,8 @@ function initApp() {
   }
 
   renderActiveTab();
+  resumePersistedRestTimer(showTimerDock, clearTimerDock);
+  setInterval(tickLiveWorkoutElapsedUi, 1000);
 }
 
 document.addEventListener("DOMContentLoaded", initApp);

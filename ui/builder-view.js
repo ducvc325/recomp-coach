@@ -299,11 +299,32 @@ export function renderBuilderView({ container, profile, onMutateProfile, onReset
         onSave(savedEx) {
           onMutateProfile((p) => {
             if (exIdx >= 0) {
+              const prevEx = p.activeProgram.days[dIdx].exercises[exIdx];
+              const prevState = p.exerciseStates[savedEx.id];
               p.activeProgram.days[dIdx].exercises[exIdx] = savedEx;
+              if (!prevState) {
+                p.exerciseStates[savedEx.id] = createInitialExerciseState(savedEx);
+              } else {
+                if (Number(savedEx.weight) !== Number(prevEx.weight)) {
+                  prevState.weight = Number(savedEx.weight || 0);
+                }
+                if (Number(savedEx.reps) !== Number(prevEx.reps)) {
+                  prevState.reps = Number(savedEx.reps || 1);
+                }
+                if (Number(savedEx.workSec) !== Number(prevEx.workSec)) {
+                  prevState.workSec = Number(savedEx.workSec || 0);
+                }
+                if (Number(savedEx.restSec) !== Number(prevEx.restSec)) {
+                  prevState.restSec = Number(savedEx.restSec || 60);
+                }
+                if (savedEx.backOff && !prevState.backOffReps) {
+                  prevState.backOffReps = Number(savedEx.backOff.reps || 10);
+                }
+              }
             } else {
               p.activeProgram.days[dIdx].exercises.push(savedEx);
+              p.exerciseStates[savedEx.id] = createInitialExerciseState(savedEx);
             }
-            p.exerciseStates[savedEx.id] = createInitialExerciseState(savedEx);
           }, true);
           onResetDraft();
         }

@@ -19,6 +19,7 @@ import {
   computeTrainingOverview,
   evaluateLoggedExercise,
   findLatestLogForSlot,
+  formatElapsedSince,
   getCurrentCycle,
   hasDraftActivity,
   reconstructReviewDraftFromLog
@@ -110,6 +111,7 @@ export function createWorkoutSessionDraft(profile, options = {}) {
     dayIndex,
     dayId: day.id,
     startedAt: new Date().toISOString(),
+    firstActionAt: null,
     warmupOpen: false,
     isReviewMode: false,
     isRetake: Boolean(options.isRetake),
@@ -134,7 +136,7 @@ export function resolveActiveSessionDraft(profile) {
   const slotKey = buildSlotKey(program.id, currentCycle, currentWeek, day.id);
 
   const saved = profile.sessionDrafts && profile.sessionDrafts[slotKey];
-  if (saved && hasDraftActivity(saved)) {
+  if (saved && (hasDraftActivity(saved) || saved.firstActionAt)) {
     const fresh = createWorkoutSessionDraft(profile, { isRetake: Boolean(saved.isRetake) });
     for (const ex of day.exercises) {
       const expectedLen = fresh.exerciseProgress[ex.id].length;
@@ -152,6 +154,7 @@ export function resolveActiveSessionDraft(profile) {
       }
     }
     fresh.startedAt = saved.startedAt || fresh.startedAt;
+    fresh.firstActionAt = saved.firstActionAt || null;
     fresh.warmupOpen = Boolean(saved.warmupOpen);
     fresh.selectedJointIssueIds = [...(saved.selectedJointIssueIds || [])];
     fresh.activeCircuitPointer = saved.activeCircuitPointer
@@ -207,6 +210,41 @@ function findNextPendingSlot(overview, currentWeek, currentDayIndex) {
   return null;
 }
 
+function findOtherInProgressDraft(profile, currentSlotKey) {
+  const drafts = (profile && profile.sessionDrafts) || {};
+  const program = profile && profile.activeProgram;
+  if (!program) {
+    return null;
+  }
+  let best = null;
+  let bestTime = 0;
+  for (const [key, d] of Object.entries(drafts)) {
+    if (key === currentSlotKey || !d || d.programId !== program.id) {
+      continue;
+    }
+    if (!hasDraftActivity(d) && !d.firstActionAt) {
+      continue;
+    }
+    const t = new Date(d.updatedAt || d.firstActionAt || 0).getTime();
+    if (t >= bestTime) {
+      bestTime = t;
+      best = d;
+    }
+  }
+  if (!best) {
+    return null;
+  }
+  const dayIdx = program.days.findIndex((item) => item.id === best.dayId);
+  const resolvedDayIdx = dayIdx >= 0 ? dayIdx : Math.max(0, Number(best.dayIndex || 0));
+  const dayObj = program.days[resolvedDayIdx];
+  return {
+    cycle: Math.max(1, Number(best.cycle || 1)),
+    week: Math.max(1, Number(best.week || 1)),
+    dayIndex: resolvedDayIdx,
+    label: `Chu kỳ ${Math.max(1, Number(best.cycle || 1))} · Tuần ${best.week} · ${dayObj ? dayObj.name : ""}`
+  };
+}
+
 export function renderWorkoutView({
   container,
   profile,
@@ -214,7 +252,10 @@ export function renderWorkoutView({
   onMutateProfile,
   onUpdateDraft,
   onShowTimerDock,
-  onClearTimerDock
+  onClearTimerDock,
+  onToggleGlobalTempo,
+  onStopGlobalTempo,
+  onRecordAutoTimerRound
 }) {
   const program = profile.activeProgram;
   const dayIndex = Math.min(profile.currentDayIndex || 0, program.days.length - 1);
@@ -250,6 +291,19 @@ export function renderWorkoutView({
     day.id
   );
   const nextPendingSlot = findNextPendingSlot(overview, currentWeek, dayIndex);
+  const otherActiveDraft = findOtherInProgressDraft(profile, slotKey);
+  const otherDraftBannerHtml = otherActiveDraft
+    ? `<div class="banner banner-info review-mode-banner">
+        <div class="review-banner-top">
+          <div>
+            <strong>Đang tập dở buổi khác:</strong> ${escapeHtml(otherActiveDraft.label)} (đã tự lưu các hiệp đã tập).
+          </div>
+          <button type="button" class="tool-pill primary" data-action="jump-active-draft" data-cycle="${otherActiveDraft.cycle}" data-week="${otherActiveDraft.week}" data-day-idx="${otherActiveDraft.dayIndex}">
+            Quay về buổi đang tập
+          </button>
+        </div>
+      </div>`
+    : "";
 
   const activeAlerts = (profile.activeJointAlerts || [])
     .map((id) => JOINT_QRH_CATALOG.find((j) => j.id === id))
@@ -507,7 +561,7 @@ export function renderWorkoutView({
             captionLabel = `${displayWeight}kg`;
           }
 
-          return `<button type="button" class="set-slot ${stateCls} ${isNextSet ? "next-up" : ""}" data-action="tap-set" data-ex-id="${ex.id}" data-ex-idx="${exIdx}" data-set-idx="${setIdx}" ${reviewDisAttr} aria-label="Hiệp ${setIdx + 1}">
+          return `<button type="button" class="set-slot ${stateCls} ${isNextSet ? "next-up" : ""}" data-action="tap-set" data-ex-id="${ex.id}" data-ex-idx="${exIdx}" data-set-idx="${setIdx}" aria-label="Hiệp ${setIdx + 1}">
             <span class="set-circle">${circleLabel}</span>
             <span class="set-caption">${captionLabel}</span>
           </button>`;
@@ -532,7 +586,7 @@ export function renderWorkoutView({
         }
         backOffBtnHtml = `
           <span class="backoff-sep" aria-hidden="true"></span>
-          <button type="button" class="set-slot backoff-slot ${boStateCls} ${isNextBackOff ? "next-up" : ""}" data-action="tap-backoff" data-ex-id="${ex.id}" data-ex-idx="${exIdx}" ${reviewDisAttr} aria-label="Hiệp Back-off xả cơ" title="Hiệp Back-off xả cơ (Tempo ${escapeHtml(presc.backOff.tempo)}). Chạm lần 2 để sửa số reps thực tế.">
+          <button type="button" class="set-slot backoff-slot ${boStateCls} ${isNextBackOff ? "next-up" : ""}" data-action="tap-backoff" data-ex-id="${ex.id}" data-ex-idx="${exIdx}" aria-label="Hiệp Back-off xả cơ" title="Hiệp Back-off xả cơ (Tempo ${escapeHtml(presc.backOff.tempo)}). Chạm lần 2 để sửa số reps thực tế.">
             <span class="set-circle">${boCircleLabel}</span>
             <span class="set-caption">${boCaption}</span>
           </button>`;
@@ -543,23 +597,21 @@ export function renderWorkoutView({
         : "";
 
       const autoTimerBtn =
-        !isReviewMode &&
-        (ex.trackingType === "emom" ||
-          ex.trackingType === "interval" ||
-          ex.trackingType === "timed_hold")
+        ex.trackingType === "emom" ||
+        ex.trackingType === "interval" ||
+        ex.trackingType === "timed_hold"
           ? `<button type="button" class="tool-pill primary" data-action="run-auto-timer" data-ex-id="${ex.id}">
               ${ICONS.play}
               <span>${ex.unilateral ? "Đếm 2 bên" : "Đếm giờ"}</span>
             </button>`
           : "";
 
-      const tempoBtn =
-        !isReviewMode && hasTempo
-          ? `<button type="button" class="tool-pill tempo-pill ${isTempoPlaying ? "active" : ""}" data-action="toggle-tempo" data-ex-id="${ex.id}" data-tempo="${escapeHtml(ex.tempo)}" title="Bật/tắt tiếng đếm nhịp Tempo">
-              ${isTempoPlaying ? ICONS.stop : ICONS.volume}
-              <span class="tempo-btn-label">${escapeHtml(isTempoPlaying && sessionDraft.tempoStatusText ? sessionDraft.tempoStatusText : `Nhịp ${ex.tempo}`)}</span>
-            </button>`
-          : "";
+      const tempoBtn = hasTempo
+        ? `<button type="button" class="tool-pill tempo-pill ${isTempoPlaying ? "active" : ""}" data-action="toggle-tempo" data-ex-id="${ex.id}" data-tempo="${escapeHtml(ex.tempo)}" title="Bật/tắt tiếng đếm nhịp Tempo">
+            ${isTempoPlaying ? ICONS.stop : ICONS.volume}
+            <span class="tempo-btn-label">${escapeHtml(isTempoPlaying && sessionDraft.tempoStatusText ? sessionDraft.tempoStatusText : `Nhịp ${ex.tempo}`)}</span>
+          </button>`
+        : "";
 
       const exVerdictBadgeHtml =
         isReviewMode && loggedExReview
@@ -705,6 +757,7 @@ export function renderWorkoutView({
       </div>`;
 
   container.innerHTML = `
+    ${otherDraftBannerHtml}
     ${reportHtml}
     ${alertHtml}
 
@@ -750,6 +803,19 @@ export function renderWorkoutView({
             }
             <span>${isReviewMode ? `Đạt ${completedExercises}/${totalExercises} bài` : `Đã xong ${completedExercises}/${totalExercises} bài`}</span>
           </span>
+          ${
+            !isReviewMode && sessionDraft.firstActionAt
+              ? `<span class="badge badge-pass" title="Tổng thời gian buổi tập đang chạy (không thoát khi chuyển tab)">
+                  ${ICONS.clock}
+                  <span id="live-workout-elapsed">${formatElapsedSince(sessionDraft.firstActionAt)}</span>
+                </span>`
+              : !isReviewMode
+              ? `<button type="button" class="tool-pill" data-action="start-session-clock" title="Bấm để bắt đầu tính giờ buổi tập (hoặc tự động chạy ngay khi tích hiệp đầu tiên)">
+                  ${ICONS.clock}
+                  <span>Tính giờ tập</span>
+                </button>`
+              : ""
+          }
           <span>~${estimatedMinutes}p</span>
           ${isDeload ? `<span class="badge badge-caution">Deload -1/3 · 100% tạ</span>` : ""}
           ${isCircuit ? `<span class="badge badge-info">Circuit 1→2→3</span>` : ""}
@@ -799,14 +865,20 @@ export function renderWorkoutView({
   if (cycleSelect) {
     cycleSelect.addEventListener("change", (e) => {
       const nextC = Math.max(1, Number(e.target.value || 1));
-      stopActiveTimer();
-      stopTempoPacemaker();
-      onClearTimerDock();
       onMutateProfile((p) => {
         p.currentCycle = nextC;
       }, true);
     });
   }
+
+  const ensureUnlockedDraft = () => {
+    if (!isReviewMode) {
+      return sessionDraft;
+    }
+    const unlocked = createWorkoutSessionDraft(profile, { isRetake: true });
+    unlocked.firstActionAt = new Date().toISOString();
+    return unlocked;
+  };
 
   container.onclick = (e) => {
     const btn = e.target.closest("[data-action]");
@@ -815,14 +887,32 @@ export function renderWorkoutView({
     }
     const action = btn.dataset.action;
 
+    if (action === "jump-active-draft") {
+      const targetC = Math.max(1, Number(btn.dataset.cycle || 1));
+      const targetW = Math.max(1, Number(btn.dataset.week || 1));
+      const targetD = Math.max(0, Number(btn.dataset.dayIdx || 0));
+      onMutateProfile((p) => {
+        p.currentCycle = targetC;
+        p.currentWeek = targetW;
+        p.currentDayIndex = targetD;
+      }, true);
+      return;
+    }
+
+    if (action === "start-session-clock") {
+      unlockAudioAndWakeLock();
+      if (!sessionDraft.firstActionAt) {
+        sessionDraft.firstActionAt = new Date().toISOString();
+      }
+      onUpdateDraft(sessionDraft);
+      return;
+    }
+
     if (action === "select-week") {
       const nextW = Number(btn.dataset.week);
       if (nextW === currentWeek) {
         return;
       }
-      stopActiveTimer();
-      stopTempoPacemaker();
-      onClearTimerDock();
       onMutateProfile((p) => {
         p.currentWeek = nextW;
       }, true);
@@ -834,9 +924,6 @@ export function renderWorkoutView({
       if (nextD === dayIndex) {
         return;
       }
-      stopActiveTimer();
-      stopTempoPacemaker();
-      onClearTimerDock();
       onMutateProfile((p) => {
         p.currentDayIndex = nextD;
       }, true);
@@ -846,9 +933,6 @@ export function renderWorkoutView({
     if (action === "jump-next-pending") {
       const targetW = Number(btn.dataset.week);
       const targetD = Number(btn.dataset.dayIdx);
-      stopActiveTimer();
-      stopTempoPacemaker();
-      onClearTimerDock();
       onMutateProfile((p) => {
         p.currentWeek = targetW;
         p.currentDayIndex = targetD;
@@ -866,7 +950,11 @@ export function renderWorkoutView({
         return;
       }
       stopActiveTimer();
-      stopTempoPacemaker();
+      if (onStopGlobalTempo) {
+        onStopGlobalTempo();
+      } else {
+        stopTempoPacemaker();
+      }
       onClearTimerDock();
       onMutateProfile((p) => {
         p.currentCycle = nextC;
@@ -877,17 +965,13 @@ export function renderWorkoutView({
     }
 
     if (action === "retake-slot") {
-      stopActiveTimer();
-      stopTempoPacemaker();
-      onClearTimerDock();
-      onUpdateDraft(createWorkoutSessionDraft(profile, { isRetake: true }));
+      const freshRetake = createWorkoutSessionDraft(profile, { isRetake: true });
+      freshRetake.firstActionAt = new Date().toISOString();
+      onUpdateDraft(freshRetake);
       return;
     }
 
     if (action === "cancel-retake") {
-      stopActiveTimer();
-      stopTempoPacemaker();
-      onClearTimerDock();
       onMutateProfile((p) => {
         if (p.sessionDrafts) {
           delete p.sessionDrafts[slotKey];
@@ -977,6 +1061,129 @@ export function renderWorkoutView({
       return;
     }
 
+    if (action === "toggle-tempo") {
+      const exId = btn.dataset.exId;
+      const tempoStr = btn.dataset.tempo;
+      const ex = day.exercises.find((item) => item.id === exId);
+      if (isReviewMode) {
+        const unlocked = ensureUnlockedDraft();
+        onUpdateDraft(unlocked);
+      }
+      if (onToggleGlobalTempo) {
+        onToggleGlobalTempo({
+          exId,
+          exName: ex ? ex.name : "",
+          tempoStr
+        });
+      }
+      return;
+    }
+
+    if (action === "run-auto-timer") {
+      const exId = btn.dataset.exId;
+      const exIdx = day.exercises.findIndex((item) => item.id === exId);
+      const ex = day.exercises[exIdx];
+      let workingDraft = sessionDraft;
+      if (isReviewMode) {
+        workingDraft = ensureUnlockedDraft();
+        onUpdateDraft(workingDraft);
+      } else if (!workingDraft.firstActionAt) {
+        workingDraft.firstActionAt = new Date().toISOString();
+        onUpdateDraft(workingDraft);
+      }
+      const presc = getEffectivePrescription(
+        program,
+        day,
+        ex,
+        profile.exerciseStates[ex.id],
+        currentWeek,
+        profile.equipmentProfile
+      );
+      const workSec =
+        ex.trackingType === "timed_hold" ? presc.workSec : Number(ex.workSec || 40);
+      const restSec =
+        ex.trackingType === "emom" ? 0 : Number(ex.restSec ?? presc.restSec ?? 20);
+      const transitionSec = Number(
+        (profile.audioSettings && profile.audioSettings.transitionSeconds) || 75
+      );
+      const originSnapshot = {
+        programId: workingDraft.programId,
+        cycle: workingDraft.cycle,
+        week: workingDraft.week,
+        dayIndex: workingDraft.dayIndex,
+        dayId: workingDraft.dayId,
+        startedAt: workingDraft.startedAt,
+        firstActionAt: workingDraft.firstActionAt,
+        isRetake: workingDraft.isRetake,
+        exerciseProgress: workingDraft.exerciseProgress,
+        backOffProgress: workingDraft.backOffProgress,
+        rirSelections: workingDraft.rirSelections,
+        selectedJointIssueIds: workingDraft.selectedJointIssueIds,
+        activeCircuitPointer: workingDraft.activeCircuitPointer
+      };
+
+      startAutoSequenceTimer({
+        rounds: presc.sets,
+        workSec,
+        restSec,
+        unilateral: Boolean(ex.unilateral),
+        switchSideSec: Number(ex.switchSideSec || 10),
+        title:
+          ex.trackingType === "emom"
+            ? `${ex.name} (${presc.reps} reps/phút)`
+            : ex.name,
+        onRoundWorkComplete(roundZeroIdx) {
+          const targetNum =
+            ex.trackingType === "timed_hold"
+              ? presc.workSec
+              : ex.trackingType === "interval"
+              ? 1
+              : presc.reps;
+          if (onRecordAutoTimerRound) {
+            onRecordAutoTimerRound({
+              originDraft: originSnapshot,
+              exId: ex.id,
+              roundZeroIdx,
+              targetNum
+            });
+          } else {
+            workingDraft.exerciseProgress[ex.id][roundZeroIdx] = targetNum;
+            onUpdateDraft(workingDraft);
+          }
+        },
+        onUpdate(timerState) {
+          onShowTimerDock(timerState, null);
+        },
+        onAllComplete() {
+          const nextEx = day.exercises[exIdx + 1];
+          if (nextEx && transitionSec > 0) {
+            startRestCountdown(
+              transitionSec,
+              `Chuyển bài → ${nextEx.name}`,
+              (st, ctrl) => onShowTimerDock(st, ctrl),
+              () => onClearTimerDock()
+            );
+          } else {
+            onClearTimerDock();
+          }
+        }
+      });
+      return;
+    }
+
+    if (isReviewMode && (action === "tap-set" || action === "tap-backoff")) {
+      if (
+        !window.confirm(
+          "Buổi tập này đã có bản lưu trong chu kỳ hiện tại. Mở khóa để tập lại / ghi lại buổi này?"
+        )
+      ) {
+        return;
+      }
+      const unlocked = ensureUnlockedDraft();
+      onUpdateDraft(unlocked);
+      return;
+    }
+
     if (isReviewMode) {
       return;
     }
@@ -1028,93 +1235,11 @@ export function renderWorkoutView({
       return;
     }
 
-    if (action === "toggle-tempo") {
-      const exId = btn.dataset.exId;
-      const tempoStr = btn.dataset.tempo;
-      if (sessionDraft.activeTempoExerciseId === exId) {
-        stopTempoPacemaker();
-        sessionDraft.activeTempoExerciseId = null;
-        sessionDraft.tempoStatusText = "";
-        onUpdateDraft(sessionDraft);
-        return;
-      }
-      sessionDraft.activeTempoExerciseId = exId;
-      startTempoPacemaker(tempoStr, ({ phaseLabel, repCount }) => {
-        sessionDraft.tempoStatusText = `Rep ${repCount}: ${phaseLabel}`;
-        const liveLabel = container.querySelector(
-          `[data-action="toggle-tempo"][data-ex-id="${exId}"] .tempo-btn-label`
-        );
-        if (liveLabel) {
-          liveLabel.textContent = sessionDraft.tempoStatusText;
-        }
-      });
-      onUpdateDraft(sessionDraft);
-      return;
-    }
-
-    if (action === "run-auto-timer") {
-      const exId = btn.dataset.exId;
-      const exIdx = day.exercises.findIndex((item) => item.id === exId);
-      const ex = day.exercises[exIdx];
-      const presc = getEffectivePrescription(
-        program,
-        day,
-        ex,
-        profile.exerciseStates[ex.id],
-        currentWeek,
-        profile.equipmentProfile
-      );
-      const workSec =
-        ex.trackingType === "timed_hold" ? presc.workSec : Number(ex.workSec || 40);
-      const restSec =
-        ex.trackingType === "emom" ? 0 : Number(ex.restSec ?? presc.restSec ?? 20);
-      const transitionSec = Number(
-        (profile.audioSettings && profile.audioSettings.transitionSeconds) || 75
-      );
-
-      startAutoSequenceTimer({
-        rounds: presc.sets,
-        workSec,
-        restSec,
-        unilateral: Boolean(ex.unilateral),
-        switchSideSec: Number(ex.switchSideSec || 10),
-        title:
-          ex.trackingType === "emom"
-            ? `${ex.name} (${presc.reps} reps/phút)`
-            : ex.name,
-        onRoundWorkComplete(roundZeroIdx) {
-          const targetNum =
-            ex.trackingType === "timed_hold"
-              ? presc.workSec
-              : ex.trackingType === "interval"
-              ? 1
-              : presc.reps;
-          sessionDraft.exerciseProgress[ex.id][roundZeroIdx] = targetNum;
-          onUpdateDraft(sessionDraft);
-        },
-        onUpdate(timerState) {
-          onShowTimerDock(timerState, null);
-        },
-        onAllComplete() {
-          const nextEx = day.exercises[exIdx + 1];
-          if (nextEx && transitionSec > 0) {
-            startRestCountdown(
-              transitionSec,
-              `Chuyển bài → ${nextEx.name}`,
-              (st, ctrl) => onShowTimerDock(st, ctrl),
-              () => onClearTimerDock()
-            );
-          } else {
-            onClearTimerDock();
-          }
-          onUpdateDraft(sessionDraft);
-        }
-      });
-      return;
-    }
-
     if (action === "tap-set") {
       unlockAudioAndWakeLock();
+      if (!sessionDraft.firstActionAt) {
+        sessionDraft.firstActionAt = new Date().toISOString();
+      }
       const exId = btn.dataset.exId;
       const exIdx = Number(btn.dataset.exIdx);
       const setIdx = Number(btn.dataset.setIdx);
@@ -1211,6 +1336,9 @@ export function renderWorkoutView({
 
     if (action === "tap-backoff") {
       unlockAudioAndWakeLock();
+      if (!sessionDraft.firstActionAt) {
+        sessionDraft.firstActionAt = new Date().toISOString();
+      }
       const exId = btn.dataset.exId;
       const exIdx = Number(btn.dataset.exIdx);
       const ex = day.exercises[exIdx];
@@ -1266,7 +1394,11 @@ export function renderWorkoutView({
 
     if (action === "finish-workout") {
       stopActiveTimer();
-      stopTempoPacemaker();
+      if (onStopGlobalTempo) {
+        onStopGlobalTempo();
+      } else {
+        stopTempoPacemaker();
+      }
       onClearTimerDock();
 
       const anyMainLogged = Object.values(sessionDraft.exerciseProgress).some((arr) =>

@@ -1,6 +1,7 @@
 import { PROGRAM_TEMPLATES } from "../data/templates.js";
 import { DEFAULT_EQUIPMENT_PROFILE } from "../engine/plates.js";
 import { createInitialExerciseState } from "../engine/progression.js";
+import { ensureCurrentCycleAligned, hasDraftActivity } from "../engine/workout-history.js";
 
 const STORAGE_ROOT_KEY = "recomp_coach_multi_store_v1";
 const CLOUD_CONFIG_KEY = "recomp_coach_cloud_cfg_v1";
@@ -8,6 +9,30 @@ export const DEFAULT_SUPABASE_URL = "https://yudolgzcrxdkyqdqihwm.supabase.co";
 export const DEFAULT_SUPABASE_PUBLISHABLE_KEY = "sb_publishable_UAUvtIB_nVM7qn3J8PHeUg_5UdiLQxW";
 
 let activeRefreshPromise = null;
+let draftSyncDebounceId = null;
+
+export function mergeSessionDraftMaps(localDrafts, remoteDrafts) {
+  const merged = {};
+  const left = localDrafts && typeof localDrafts === "object" ? localDrafts : {};
+  const right = remoteDrafts && typeof remoteDrafts === "object" ? remoteDrafts : {};
+  const keys = new Set([...Object.keys(right), ...Object.keys(left)]);
+  for (const key of keys) {
+    const lDraft = left[key];
+    const rDraft = right[key];
+    const lValid = lDraft && hasDraftActivity(lDraft);
+    const rValid = rDraft && hasDraftActivity(rDraft);
+    if (lValid && rValid) {
+      const lTime = new Date(lDraft.updatedAt || 0).getTime();
+      const rTime = new Date(rDraft.updatedAt || 0).getTime();
+      merged[key] = lTime >= rTime ? cloneDeep(lDraft) : cloneDeep(rDraft);
+    } else if (lValid) {
+      merged[key] = cloneDeep(lDraft);
+    } else if (rValid) {
+      merged[key] = cloneDeep(rDraft);
+    }
+  }
+  return merged;
+}
 
 export function cloneDeep(obj) {
   return JSON.parse(JSON.stringify(obj));
@@ -325,6 +350,9 @@ export function loadAppStore() {
       if (upgradeProfileBuiltInTemplate(prof)) {
         upgradedAny = true;
       }
+      if (ensureCurrentCycleAligned(prof)) {
+        upgradedAny = true;
+      }
     }
     if (upgradedAny) {
       saveAppStore(parsed);
@@ -357,6 +385,23 @@ export function updateActiveProfile(store, mutatorFn) {
   saveAppStore(store);
   pushCloudSnapshotQuietly(profile);
   return profile;
+}
+
+export function saveDraftAndQueueCloudSync(store) {
+  const profile = store.profiles[store.activeProfileId];
+  if (!profile) {
+    return;
+  }
+  profile.updatedAt = new Date().toISOString();
+  profile.pendingSync = true;
+  saveAppStore(store);
+  if (draftSyncDebounceId) {
+    clearTimeout(draftSyncDebounceId);
+  }
+  draftSyncDebounceId = setTimeout(() => {
+    draftSyncDebounceId = null;
+    pushCloudSnapshotQuietly(profile);
+  }, 1500);
 }
 
 export function loadCloudConfig() {
@@ -573,22 +618,32 @@ export async function syncWithSupabase(store) {
   const rows = await getRes.json();
   const localProfile = getActiveProfile(store);
   upgradeProfileBuiltInTemplate(localProfile);
+  ensureCurrentCycleAligned(localProfile);
 
   if (rows.length > 0 && rows[0].payload && rows[0].payload.id) {
     const remotePayload = rows[0].payload;
     upgradeProfileBuiltInTemplate(remotePayload);
-    const remoteTime = new Date(rows[0].updated_at || remotePayload.updatedAt || 0).getTime();
+    ensureCurrentCycleAligned(remotePayload);
+    const remoteTime = new Date(remotePayload.updatedAt || rows[0].updated_at || 0).getTime();
     const localTime = new Date(localProfile.updatedAt || 0).getTime();
+    const mergedDrafts = mergeSessionDraftMaps(
+      localProfile.sessionDrafts,
+      remotePayload.sessionDrafts
+    );
 
     if (remoteTime > localTime && !localProfile.pendingSync) {
+      remotePayload.sessionDrafts = mergedDrafts;
       remotePayload.pendingSync = false;
       store.profiles[remotePayload.id] = remotePayload;
       store.activeProfileId = remotePayload.id;
       saveAppStore(store);
       return { direction: "pulled", timestamp: rows[0].updated_at };
     }
+    localProfile.sessionDrafts = mergedDrafts;
   }
 
+  const syncStamp = localProfile.updatedAt || new Date().toISOString();
+  localProfile.updatedAt = syncStamp;
   const cleanPayload = cloneDeep(localProfile);
   cleanPayload.pendingSync = false;
 
@@ -606,7 +661,7 @@ export async function syncWithSupabase(store) {
         user_id: c.session.userId,
         username: c.session.username,
         payload: cleanPayload,
-        updated_at: new Date().toISOString()
+        updated_at: syncStamp
       })
     })
   );
@@ -627,6 +682,8 @@ export function pushCloudSnapshotQuietly(profile) {
   if (!cfg.supabaseUrl || !cfg.supabaseAnonKey || !cfg.session || !navigator.onLine) {
     return;
   }
+  const syncStamp = profile.updatedAt || new Date().toISOString();
+  profile.updatedAt = syncStamp;
   const cleanPayload = cloneDeep(profile);
   cleanPayload.pendingSync = false;
 
@@ -644,7 +701,7 @@ export function pushCloudSnapshotQuietly(profile) {
         user_id: c.session.userId,
         username: c.session.username,
         payload: cleanPayload,
-        updated_at: new Date().toISOString()
+        updated_at: syncStamp
       })
     })
   )

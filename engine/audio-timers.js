@@ -1,14 +1,21 @@
+const PERSISTED_REST_KEY = "recomp_active_rest_timer_v1";
+
 let audioCtx = null;
 let masterCompressor = null;
 let wakeLockSentinel = null;
 let activeIntervalId = null;
 let tempoIntervalId = null;
+let activeVisibilitySyncFn = null;
 
 let audioPrefs = {
   melodyStyle: "victory_arp",
   volumeBoost: 1.25,
   prepSeconds: 7
 };
+
+export function isAnyTimerRunning() {
+  return Boolean(activeIntervalId || tempoIntervalId);
+}
 
 export function configureAudioPreferences(prefs) {
   if (!prefs) {
@@ -27,6 +34,9 @@ export function configureAudioPreferences(prefs) {
 
 // Why: navigator.audioSession="ambient" lets iOS mix cues over YouTube Music without pausing it
 function ensureAudioContextReady() {
+  if (typeof window === "undefined") {
+    return null;
+  }
   if ("audioSession" in navigator) {
     try {
       navigator.audioSession.type = "ambient";
@@ -54,7 +64,12 @@ function ensureAudioContextReady() {
 
 export function unlockAudioAndWakeLock() {
   ensureAudioContextReady();
-  if ("wakeLock" in navigator && !wakeLockSentinel && document.visibilityState === "visible") {
+  if (
+    typeof navigator !== "undefined" &&
+    "wakeLock" in navigator &&
+    !wakeLockSentinel &&
+    document.visibilityState === "visible"
+  ) {
     navigator.wakeLock
       .request("screen")
       .then((sentinel) => {
@@ -69,11 +84,41 @@ export function unlockAudioAndWakeLock() {
 
 if (typeof document !== "undefined") {
   document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "visible" && audioCtx) {
-      ensureAudioContextReady();
-      unlockAudioAndWakeLock();
+    if (document.visibilityState === "visible") {
+      if (audioCtx) {
+        ensureAudioContextReady();
+        unlockAudioAndWakeLock();
+      }
+      if (activeVisibilitySyncFn) {
+        activeVisibilitySyncFn();
+      }
     }
   });
+}
+
+function savePersistedRestState(data) {
+  if (typeof localStorage === "undefined") {
+    return;
+  }
+  try {
+    if (!data) {
+      localStorage.removeItem(PERSISTED_REST_KEY);
+    } else {
+      localStorage.setItem(PERSISTED_REST_KEY, JSON.stringify(data));
+    }
+  } catch {}
+}
+
+function loadPersistedRestState() {
+  if (typeof localStorage === "undefined") {
+    return null;
+  }
+  try {
+    const raw = localStorage.getItem(PERSISTED_REST_KEY);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
 }
 
 function scheduleNote(ctx, freqHz, startOffsetSec, durationSec, waveType = "triangle", baseGain = 0.36) {
@@ -204,6 +249,8 @@ export function stopActiveTimer() {
     clearInterval(activeIntervalId);
     activeIntervalId = null;
   }
+  activeVisibilitySyncFn = null;
+  savePersistedRestState(null);
 }
 
 export function stopTempoPacemaker() {
@@ -268,34 +315,84 @@ export function startTempoPacemaker(tempoStr, onTick) {
   return true;
 }
 
-export function startRestCountdown(initialSeconds, customLabel, onUpdate, onDone) {
+export function startRestCountdown(
+  initialSeconds,
+  customLabel,
+  onUpdate,
+  onDone,
+  resumedEndsAt = null,
+  resumedTotalSec = null
+) {
   stopActiveTimer();
-  unlockAudioAndWakeLock();
+  if (!resumedEndsAt) {
+    unlockAudioAndWakeLock();
+  }
   const titleLabel = customLabel || "Nghỉ phục hồi";
-  let remaining = Math.max(1, Math.round(initialSeconds));
+  let totalSec = Math.max(1, Math.round(resumedTotalSec || initialSeconds));
+  let endsAt = resumedEndsAt || Date.now() + Math.max(1, Math.round(initialSeconds)) * 1000;
+  let lastReportedSec = -1;
+
+  savePersistedRestState({ label: titleLabel, endsAt, totalSec });
+
   const controller = {
     adjust(deltaSec) {
-      remaining = Math.max(1, remaining + deltaSec);
-      onUpdate({ mode: "rest", label: titleLabel, remaining, round: 1, totalRounds: 1 }, controller);
+      endsAt = Math.max(Date.now() + 1000, endsAt + deltaSec * 1000);
+      const nextRem = Math.max(1, Math.ceil((endsAt - Date.now()) / 1000));
+      totalSec = Math.max(totalSec, nextRem);
+      lastReportedSec = nextRem;
+      savePersistedRestState({ label: titleLabel, endsAt, totalSec });
+      onUpdate(
+        { mode: "rest", label: titleLabel, remaining: nextRem, totalSec, round: 1, totalRounds: 1 },
+        controller
+      );
     }
   };
-  onUpdate({ mode: "rest", label: titleLabel, remaining, round: 1, totalRounds: 1 }, controller);
 
-  activeIntervalId = setInterval(() => {
-    remaining -= 1;
-    if (remaining === 3 || remaining === 2 || remaining === 1) {
-      playMusicalCue("countdown");
-    }
+  const syncTick = () => {
+    const remaining = Math.max(0, Math.ceil((endsAt - Date.now()) / 1000));
     if (remaining <= 0) {
       stopActiveTimer();
       playMusicalCue("complete");
       onDone();
       return;
     }
-    onUpdate({ mode: "rest", label: titleLabel, remaining, round: 1, totalRounds: 1 }, controller);
-  }, 1000);
+    if (remaining !== lastReportedSec) {
+      if (lastReportedSec !== -1 && (remaining === 3 || remaining === 2 || remaining === 1)) {
+        playMusicalCue("countdown");
+      }
+      lastReportedSec = remaining;
+      onUpdate(
+        { mode: "rest", label: titleLabel, remaining, totalSec, round: 1, totalRounds: 1 },
+        controller
+      );
+    }
+  };
+
+  activeVisibilitySyncFn = syncTick;
+  syncTick();
+  activeIntervalId = setInterval(syncTick, 250);
 
   return controller;
+}
+
+export function resumePersistedRestTimer(onUpdate, onDone) {
+  const saved = loadPersistedRestState();
+  if (!saved || !saved.endsAt) {
+    return null;
+  }
+  const remaining = Math.ceil((saved.endsAt - Date.now()) / 1000);
+  if (remaining <= 0) {
+    savePersistedRestState(null);
+    return null;
+  }
+  return startRestCountdown(
+    remaining,
+    saved.label || "Nghỉ phục hồi",
+    onUpdate,
+    onDone,
+    saved.endsAt,
+    saved.totalSec || remaining
+  );
 }
 
 export function startAutoSequenceTimer({
@@ -314,7 +411,9 @@ export function startAutoSequenceTimer({
 
   let phase = "prep";
   let currentRound = 1;
-  let remaining = audioPrefs.prepSeconds || 7;
+  let phaseDurSec = audioPrefs.prepSeconds || 7;
+  let phaseEndsAt = Date.now() + phaseDurSec * 1000;
+  let lastReportedSec = phaseDurSec;
 
   const formatLabel = () => {
     if (phase === "prep") {
@@ -339,70 +438,34 @@ export function startAutoSequenceTimer({
   onUpdate({
     mode: "sequence",
     label: formatLabel(),
-    remaining,
+    remaining: phaseDurSec,
+    totalSec: phaseDurSec,
     round: currentRound,
     totalRounds: rounds
   });
 
-  activeIntervalId = setInterval(() => {
-    remaining -= 1;
-
-    if (remaining > 0) {
-      if (remaining <= 3) {
-        playMusicalCue("countdown");
-      }
-      onUpdate({
-        mode: "sequence",
-        label: formatLabel(),
-        remaining,
-        round: currentRound,
-        totalRounds: rounds
-      });
-      return;
-    }
-
+  const advancePhase = () => {
     if (phase === "prep") {
       phase = unilateral ? "work_left" : "work";
-      remaining = workSec;
+      phaseDurSec = workSec;
+      phaseEndsAt += phaseDurSec * 1000;
       playMusicalCue("start_work");
-      onUpdate({
-        mode: "sequence",
-        label: formatLabel(),
-        remaining,
-        round: currentRound,
-        totalRounds: rounds
-      });
-      return;
+      return false;
     }
-
     if (phase === "work_left") {
       phase = "switch_side";
-      remaining = Math.max(5, switchSideSec || 10);
+      phaseDurSec = Math.max(5, switchSideSec || 10);
+      phaseEndsAt += phaseDurSec * 1000;
       playMusicalCue("switch_side");
-      onUpdate({
-        mode: "sequence",
-        label: formatLabel(),
-        remaining,
-        round: currentRound,
-        totalRounds: rounds
-      });
-      return;
+      return false;
     }
-
     if (phase === "switch_side") {
       phase = "work_right";
-      remaining = workSec;
+      phaseDurSec = workSec;
+      phaseEndsAt += phaseDurSec * 1000;
       playMusicalCue("start_work");
-      onUpdate({
-        mode: "sequence",
-        label: formatLabel(),
-        remaining,
-        round: currentRound,
-        totalRounds: rounds
-      });
-      return;
+      return false;
     }
-
     if (phase === "work" || phase === "work_right") {
       if (onRoundWorkComplete) {
         onRoundWorkComplete(currentRound - 1);
@@ -411,47 +474,59 @@ export function startAutoSequenceTimer({
         stopActiveTimer();
         playMusicalCue("complete");
         onAllComplete();
-        return;
+        return true;
       }
       if (restSec > 0) {
         phase = "rest";
-        remaining = restSec;
+        phaseDurSec = restSec;
+        phaseEndsAt += phaseDurSec * 1000;
         playMusicalCue("complete");
-        onUpdate({
-          mode: "sequence",
-          label: formatLabel(),
-          remaining,
-          round: currentRound,
-          totalRounds: rounds
-        });
       } else {
         currentRound += 1;
         phase = unilateral ? "work_left" : "work";
-        remaining = workSec;
+        phaseDurSec = workSec;
+        phaseEndsAt += phaseDurSec * 1000;
         playMusicalCue("start_work");
-        onUpdate({
-          mode: "sequence",
-          label: formatLabel(),
-          remaining,
-          round: currentRound,
-          totalRounds: rounds
-        });
       }
-      return;
+      return false;
     }
-
     if (phase === "rest") {
       currentRound += 1;
       phase = unilateral ? "work_left" : "work";
-      remaining = workSec;
+      phaseDurSec = workSec;
+      phaseEndsAt += phaseDurSec * 1000;
       playMusicalCue("start_work");
+    }
+    return false;
+  };
+
+  const syncSequence = () => {
+    const now = Date.now();
+    let transitioned = false;
+    while (now >= phaseEndsAt) {
+      transitioned = true;
+      const done = advancePhase();
+      if (done) {
+        return;
+      }
+    }
+    const remaining = Math.max(1, Math.ceil((phaseEndsAt - now) / 1000));
+    if (transitioned || remaining !== lastReportedSec) {
+      if (!transitioned && remaining <= 3) {
+        playMusicalCue("countdown");
+      }
+      lastReportedSec = remaining;
       onUpdate({
         mode: "sequence",
         label: formatLabel(),
         remaining,
+        totalSec: phaseDurSec,
         round: currentRound,
         totalRounds: rounds
       });
     }
-  }, 1000);
+  };
+
+  activeVisibilitySyncFn = syncSequence;
+  activeIntervalId = setInterval(syncSequence, 250);
 }
