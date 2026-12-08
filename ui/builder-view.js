@@ -1,6 +1,6 @@
 import { PROGRAM_TEMPLATES } from "../data/templates.js";
 import { createInitialExerciseState } from "../engine/progression.js";
-import { cloneDeep } from "../sync/storage-sync.js";
+import { cloneDeep, stampTemplateSyncMetadata } from "../sync/storage-sync.js";
 
 function escapeHtml(str) {
   return String(str ?? "")
@@ -58,7 +58,7 @@ export function renderBuilderView({ container, profile, onMutateProfile, onReset
                 <div>
                   <strong>${escapeHtml(ex.name)}</strong>
                   <div style="font-size:12px;color:var(--text-secondary);">
-                    ${ex.sets} hiệp × ${ex.trackingType === "timed_hold" ? `${ex.workSec}s` : `${ex.reps} reps`}${ex.backOff ? ` + 1 hiệp Back-off xả cơ (${ex.backOff.reps}+ reps @ ${ex.backOff.weight || 0}kg)` : ""} ·
+                    ${ex.trackingType === "emom" ? `${ex.sets} phút × ${ex.reps} reps` : `${ex.sets} hiệp × ${ex.trackingType === "timed_hold" ? `${ex.workSec}s` : `${ex.reps} reps`}`}${ex.backOff ? ` + 1 hiệp Back-off xả cơ (${ex.backOff.reps}+ reps @ ${ex.backOff.weight || 0}kg)` : ""} ·
                     Tạ gốc: ${ex.weight || 0}kg (Bước +${ex.stepKg || 0}kg, Trần ${ex.maxSafeWeight || 0}kg) ·
                     Tempo: ${escapeHtml(ex.tempo || "Chuẩn")}
                   </div>
@@ -216,7 +216,7 @@ export function renderBuilderView({ container, profile, onMutateProfile, onReset
         return;
       }
       onMutateProfile((p) => {
-        p.activeProgram = cloneDeep(tpl);
+        p.activeProgram = stampTemplateSyncMetadata(cloneDeep(tpl), tpl);
         p.currentWeek = Number(tpl.defaultStartWeek || 1);
         p.currentDayIndex = Number(tpl.defaultStartDayIndex || 0);
         p.exerciseStates = {};
@@ -359,6 +359,7 @@ function openExerciseEditorModal({ slot, existing, onSave }) {
             <select id="m-ex-eq">
               <option value="bodyweight" ${ex.equipment === "bodyweight" ? "selected" : ""}>Tay không / Thảm</option>
               <option value="rings" ${ex.equipment === "rings" ? "selected" : ""}>Gymnastic Rings</option>
+              <option value="rings_backpack" ${ex.equipment === "rings_backpack" ? "selected" : ""}>Gymnastic Rings + Balo đeo tạ</option>
               <option value="belt_backpack" ${ex.equipment === "belt_backpack" || ex.equipment === "backpack" ? "selected" : ""}>Balo / Đai đeo tạ</option>
               <option value="dumbbell_each" ${ex.equipment === "dumbbell_each" ? "selected" : ""}>2 Tạ đơn (Ghi kg MỖI TAY)</option>
               <option value="dumbbell_pair_total" ${ex.equipment === "dumbbell_pair_total" ? "selected" : ""}>2 Tạ đơn + Balo (Ghi TỔNG kg)</option>

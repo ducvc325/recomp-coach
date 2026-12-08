@@ -65,7 +65,7 @@ export const SKILL_TREES = [
     name: "Nhánh Kéo Tĩnh: Front Lever (Trên Ring)",
     tiers: [
       { id: "fl_1", name: "Bậc 1: Active Hang & Scapular Pull", target: "3 x 30s vững" },
-      { id: "fl_2", name: "Bậc 2: Tuck Front Lever (Co gối sát ngực)", target: "4 x 15s giữ lưng song song sàn trong 3 tuần" },
+      { id: "fl_2", name: "Bậc 2: Tuck Front Lever (Co gối sát ngực)", target: "4 x 20s giữ lưng song song sàn (xác nhận 3 buổi)" },
       { id: "fl_3", name: "Bậc 3: Advanced Tuck Front Lever (Mở hông 90°)", target: "4 x 12s lưng phẳng thẳng tắp" },
       { id: "fl_4", name: "Bậc 4: One-Leg / Straddle Front Lever", target: "4 x 8-10s kiểm soát toàn thân" }
     ]
@@ -75,7 +75,7 @@ export const SKILL_TREES = [
     name: "Nhánh Đẩy Dọc & Mở Vai: Handstand",
     tiers: [
       { id: "hs_1", name: "Bậc 1: Pike Hold chân kê ghế 50cm", target: "3 x 30s đẩy vai sát tai" },
-      { id: "hs_2", name: "Bậc 2: Chest-to-Wall Handstand Chống Sàn (Góc 65-80°)", target: "3 x 30s gồng Hollow Body trên sàn phẳng (kê mép thảm 1-2cm nếu cần)" },
+      { id: "hs_2", name: "Bậc 2: Chest-to-Wall Handstand Chống Sàn (Góc 65-80°)", target: "3 x 45s gồng Hollow Body trên sàn phẳng (kê mép thảm 1-2cm nếu cần)" },
       { id: "hs_3", name: "Bậc 3: Chest-to-Wall Sát Tường + Nhấp chân (Toe Pulls)", target: "4 x 20s tách nhẹ 1 chân tìm điểm thăng bằng" },
       { id: "hs_4", name: "Bậc 4: Freestanding Handstand (Đứng tự do)", target: "Giữ tự do 10-15s an toàn" }
     ]

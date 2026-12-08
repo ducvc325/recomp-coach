@@ -100,7 +100,7 @@ export function getBuildableLoadsMap(exercise, rawProfile) {
 
   loads.set(0, "Bodyweight (0kg)");
 
-  if (eq === "backpack" || eq === "belt_backpack" || eq === "rings_backpack") {
+  if (eq === "backpack" || eq === "belt_backpack" || eq === "rings_backpack" || eq === "rings") {
     const bpPool = [...allLoosePlates, ...fixed, ...kbs];
     const subsets = enumerateSubsetSums(bpPool, Math.max(maxBp, Number(exercise.maxSafeWeight || 24)));
     for (const [sum, chosen] of subsets.entries()) {

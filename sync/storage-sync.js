@@ -13,6 +13,29 @@ export function cloneDeep(obj) {
   return JSON.parse(JSON.stringify(obj));
 }
 
+function collectTemplateIds(tpl) {
+  const dayIds = [];
+  const exerciseIds = [];
+  for (const day of tpl.days || []) {
+    if (day && day.id) {
+      dayIds.push(day.id);
+    }
+    for (const ex of day.exercises || []) {
+      if (ex && ex.id) {
+        exerciseIds.push(ex.id);
+      }
+    }
+  }
+  return { dayIds, exerciseIds };
+}
+
+export function stampTemplateSyncMetadata(program, tpl) {
+  const { dayIds, exerciseIds } = collectTemplateIds(tpl || program);
+  program.syncedTemplateDayIds = dayIds;
+  program.syncedTemplateExerciseIds = exerciseIds;
+  return program;
+}
+
 export function upgradeProfileBuiltInTemplate(profile) {
   if (!profile || !profile.activeProgram) {
     return false;
@@ -29,14 +52,51 @@ export function upgradeProfileBuiltInTemplate(profile) {
   profile.activeProgram.templateVersion = tpl.templateVersion;
   profile.activeProgram.warmup = cloneDeep(tpl.warmup || profile.activeProgram.warmup);
 
-  for (const tplDay of tpl.days) {
-    const targetDay = (profile.activeProgram.days || []).find((d) => d.id === tplDay.id);
+  const hasTrackedDays = Array.isArray(profile.activeProgram.syncedTemplateDayIds);
+  const trackedDaySet = new Set(profile.activeProgram.syncedTemplateDayIds || []);
+  const hasTrackedExercises = Array.isArray(profile.activeProgram.syncedTemplateExerciseIds);
+  const trackedExerciseSet = new Set(profile.activeProgram.syncedTemplateExerciseIds || []);
+
+  if (!Array.isArray(profile.activeProgram.days)) {
+    profile.activeProgram.days = [];
+  }
+  if (!profile.exerciseStates) {
+    profile.exerciseStates = {};
+  }
+
+  for (let dayIdx = 0; dayIdx < tpl.days.length; dayIdx += 1) {
+    const tplDay = tpl.days[dayIdx];
+    let targetDay = profile.activeProgram.days.find((d) => d.id === tplDay.id);
     if (!targetDay) {
-      continue;
+      if (hasTrackedDays && !trackedDaySet.has(tplDay.id)) {
+        const newDay = cloneDeep(tplDay);
+        const insertAt = Math.min(dayIdx, profile.activeProgram.days.length);
+        profile.activeProgram.days.splice(insertAt, 0, newDay);
+        for (const newEx of newDay.exercises || []) {
+          if (!profile.exerciseStates[newEx.id]) {
+            profile.exerciseStates[newEx.id] = createInitialExerciseState(newEx);
+          }
+        }
+        targetDay = newDay;
+      } else {
+        continue;
+      }
     }
-    for (const tplEx of tplDay.exercises) {
-      const targetEx = (targetDay.exercises || []).find((e) => e.id === tplEx.id);
+    if (!Array.isArray(targetDay.exercises)) {
+      targetDay.exercises = [];
+    }
+
+    for (let exIdx = 0; exIdx < tplDay.exercises.length; exIdx += 1) {
+      const tplEx = tplDay.exercises[exIdx];
+      const targetEx = targetDay.exercises.find((e) => e.id === tplEx.id);
       if (!targetEx) {
+        if (hasTrackedExercises && !trackedExerciseSet.has(tplEx.id)) {
+          const insertAt = Math.min(exIdx, targetDay.exercises.length);
+          targetDay.exercises.splice(insertAt, 0, cloneDeep(tplEx));
+          if (!profile.exerciseStates[tplEx.id]) {
+            profile.exerciseStates[tplEx.id] = createInitialExerciseState(tplEx);
+          }
+        }
         continue;
       }
       const oldSets = targetEx.sets;
@@ -48,16 +108,22 @@ export function upgradeProfileBuiltInTemplate(profile) {
       targetEx.sets = tplEx.sets;
       targetEx.minReps = tplEx.minReps;
       targetEx.maxReps = tplEx.maxReps;
+      if (tplEx.maxWorkSec !== undefined) {
+        targetEx.maxWorkSec = tplEx.maxWorkSec;
+      }
       targetEx.stepKg = tplEx.stepKg;
       targetEx.maxSafeWeight = tplEx.maxSafeWeight;
       targetEx.restSec = tplEx.restSec;
       targetEx.confirmNeeded = tplEx.confirmNeeded;
+      if (tplEx.skillTreeId !== undefined) {
+        targetEx.skillTreeId = tplEx.skillTreeId;
+      }
+      if (Array.isArray(tplEx.jointTags)) {
+        targetEx.jointTags = cloneDeep(tplEx.jointTags);
+      }
       targetEx.backOff = tplEx.backOff ? cloneDeep(tplEx.backOff) : null;
       targetEx.cues = cloneDeep(tplEx.cues);
 
-      if (!profile.exerciseStates) {
-        profile.exerciseStates = {};
-      }
       const st = profile.exerciseStates[tplEx.id];
       if (!st) {
         profile.exerciseStates[tplEx.id] = createInitialExerciseState(tplEx);
@@ -74,6 +140,15 @@ export function upgradeProfileBuiltInTemplate(profile) {
       }
     }
   }
+
+  const { dayIds, exerciseIds } = collectTemplateIds(tpl);
+  profile.activeProgram.syncedTemplateDayIds = Array.from(
+    new Set([...trackedDaySet, ...dayIds])
+  );
+  profile.activeProgram.syncedTemplateExerciseIds = Array.from(
+    new Set([...trackedExerciseSet, ...exerciseIds])
+  );
+
   profile.updatedAt = new Date().toISOString();
   profile.pendingSync = true;
   return true;
@@ -82,7 +157,7 @@ export function upgradeProfileBuiltInTemplate(profile) {
 export function buildProfileFromTemplate(profileId, displayName, templateId) {
   const tpl =
     PROGRAM_TEMPLATES.find((t) => t.id === templateId) || PROGRAM_TEMPLATES[0];
-  const program = cloneDeep(tpl);
+  const program = stampTemplateSyncMetadata(cloneDeep(tpl), tpl);
   const exerciseStates = {};
   for (const day of program.days) {
     for (const ex of day.exercises) {

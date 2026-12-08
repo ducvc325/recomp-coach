@@ -1,7 +1,7 @@
 export const PROGRAM_TEMPLATES = [
   {
     id: "recomp_v8_male_39",
-    templateVersion: 15,
+    templateVersion: 16,
     name: "Recomp & Ring Skills V8 (Nam 39+ — Bản chuẩn cá nhân)",
     audience: "Nam 39 tuổi | 170cm - 70kg | Giáo viên | Tăng cơ giảm mỡ, Ring Skills & Bảo vệ cột sống",
     cycleWeeks: 4,
@@ -77,7 +77,7 @@ export const PROGRAM_TEMPLATES = [
           {
             id: "v8_rrow",
             name: "Ring Inverted Row (Ring ngang thắt lưng)",
-            equipment: "rings",
+            equipment: "rings_backpack",
             trackingType: "weighted_reps",
             sets: 3,
             reps: 10,
@@ -471,7 +471,7 @@ export const PROGRAM_TEMPLATES = [
         exercises: [
           {
             id: "v8_emom",
-            name: "Pull-up Volume EMOM (12 phút x 4 reps)",
+            name: "Pull-up Volume EMOM",
             equipment: "bodyweight",
             trackingType: "emom",
             sets: 12,

@@ -211,6 +211,8 @@ export function renderWorkoutView({
         ? exIdx === day.exercises.length - 1
           ? `Nghỉ vòng ${formatRestCompact(presc.restSec)}`
           : "Chuyển liền 15s"
+        : ex.trackingType === "emom"
+        ? "Mỗi đầu phút"
         : `Nghỉ ${formatRestCompact(presc.restSec)}`;
 
       const weightPillHtml =
@@ -264,6 +266,8 @@ export function renderWorkoutView({
             captionLabel = `${doneVal}/${targetNum}`;
           } else if (isCircuit) {
             captionLabel = `Vòng ${setIdx + 1}`;
+          } else if (ex.trackingType === "emom") {
+            captionLabel = `Phút ${setIdx + 1}`;
           } else if (ex.unilateral) {
             captionLabel = `H${setIdx + 1} · T/P`;
           } else if (presc.weight > 0) {
@@ -353,6 +357,11 @@ export function renderWorkoutView({
             : `XN ${presc.confirmCount}/${confirmNeedDisplay} · `
           : "";
 
+      const setRepSpecText =
+        ex.trackingType === "emom"
+          ? `${presc.sets} phút × ${presc.reps} reps`
+          : `${presc.sets}×${escapeHtml(unitShort)}${ex.unilateral ? "/bên" : ""}${backOffSpecText}`;
+
       return `<div class="exercise-row ${isActiveCircuitRow ? "active-circuit" : ""}">
         <div class="ex-header">
           <div class="ex-title-wrap">
@@ -363,7 +372,7 @@ export function renderWorkoutView({
             <div class="ex-spec-line">
               ${weightPillHtml}
               <span class="spec-dot">·</span>
-              <span>${presc.sets}×${escapeHtml(unitShort)}${ex.unilateral ? "/bên" : ""}${backOffSpecText}</span>
+              <span>${setRepSpecText}</span>
               <span class="spec-dot">·</span>
               <span>${restSpec}</span>
             </div>
@@ -687,7 +696,10 @@ export function renderWorkoutView({
         restSec,
         unilateral: Boolean(ex.unilateral),
         switchSideSec: Number(ex.switchSideSec || 10),
-        title: ex.name,
+        title:
+          ex.trackingType === "emom"
+            ? `${ex.name} (${presc.reps} reps/phút)`
+            : ex.name,
         onRoundWorkComplete(roundZeroIdx) {
           const targetNum =
             ex.trackingType === "timed_hold"
