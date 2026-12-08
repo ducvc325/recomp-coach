@@ -64,6 +64,33 @@ export function upgradeProfileBuiltInTemplate(profile) {
     profile.exerciseStates = {};
   }
 
+  if (tpl.id === "recomp_v8_male_39" && curVer < 17) {
+    const d4 = profile.activeProgram.days.find((d) => d.id === "v8_d4");
+    const tplD4 = tpl.days.find((d) => d.id === "v8_d4");
+    if (d4 && tplD4) {
+      if (!Array.isArray(d4.exercises)) {
+        d4.exercises = [];
+      }
+      d4.exercises = d4.exercises.filter((e) => e.id !== "v8_hollow");
+      const tplLsit = tplD4.exercises.find((e) => e.id === "v8_lsit");
+      if (tplLsit && !d4.exercises.some((e) => e.id === "v8_lsit")) {
+        d4.exercises.unshift(cloneDeep(tplLsit));
+        if (!profile.exerciseStates.v8_lsit) {
+          profile.exerciseStates.v8_lsit = createInitialExerciseState(tplLsit);
+        }
+      }
+      if (d4.name === "Thứ 5: Lower B — Chuỗi Sau & Paused Squat Phá Trần") {
+        d4.name = tplD4.name;
+      }
+    }
+    if (!profile.unlockedSkillTiers) {
+      profile.unlockedSkillTiers = {};
+    }
+    if (!profile.unlockedSkillTiers.lsit_support || profile.unlockedSkillTiers.lsit_support === "ls_1") {
+      profile.unlockedSkillTiers.lsit_support = "ls_4";
+    }
+  }
+
   for (let dayIdx = 0; dayIdx < tpl.days.length; dayIdx += 1) {
     const tplDay = tpl.days[dayIdx];
     let targetDay = profile.activeProgram.days.find((d) => d.id === tplDay.id);
@@ -198,7 +225,7 @@ export function buildProfileFromTemplate(profileId, displayName, templateId) {
     unlockedSkillTiers: {
       front_lever: "fl_2",
       handstand: "hs_2",
-      lsit_support: "ls_1"
+      lsit_support: templateId === "recomp_v8_male_39" ? "ls_4" : "ls_1"
     },
     activeJointAlerts: [],
     pendingSync: false,

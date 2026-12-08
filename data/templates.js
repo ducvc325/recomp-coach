@@ -1,7 +1,7 @@
 export const PROGRAM_TEMPLATES = [
   {
     id: "recomp_v8_male_39",
-    templateVersion: 16,
+    templateVersion: 17,
     name: "Recomp & Ring Skills V8 (Nam 39+ — Bản chuẩn cá nhân)",
     audience: "Nam 39 tuổi | 170cm - 70kg | Giáo viên | Tăng cơ giảm mỡ, Ring Skills & Bảo vệ cột sống",
     cycleWeeks: 4,
@@ -373,10 +373,31 @@ export const PROGRAM_TEMPLATES = [
       },
       {
         id: "v8_d4",
-        name: "Thứ 5: Lower B — Chuỗi Sau & Paused Squat Phá Trần",
+        name: "Thứ 5: Lower B — Full L-Sit, Chuỗi Sau & Paused Squat",
         workoutStyle: "straight",
         estimatedMinutes: 50,
         exercises: [
+          {
+            id: "v8_lsit",
+            name: "Skill: Full L-Sit Trên Parallettes",
+            equipment: "bodyweight",
+            trackingType: "timed_hold",
+            sets: 3,
+            reps: 1,
+            workSec: 10,
+            maxWorkSec: 20,
+            restSec: 90,
+            weight: 0,
+            tempo: "Tĩnh",
+            targetRir: 1,
+            confirmNeeded: 3,
+            skillTreeId: "lsit_support",
+            jointTags: [],
+            cues: [
+              "Tập đầu buổi khi tay sau & đùi trước còn tươi: Nắm chắc Parallettes 30cm, nhấn vai xa tai, khóa thẳng gối vuốt mũi chân giữ lưng thẳng 10-20s.",
+              "Giai đoạn 2 (Đỉnh 20s / Ring L-Sit): Khi giữ vững 3x20s sạch trên Parallettes, nâng cấp sang V-Sit nhẹ (đẩy hông tiến trước tay) hoặc Ring Tuck L-Sit trên vòng treo."
+            ]
+          },
           {
             id: "v8_slrdl",
             name: "Single Leg RDL Với Tạ Ấm (Mỗi bên)",
@@ -440,25 +461,6 @@ export const PROGRAM_TEMPLATES = [
             jointTags: [],
             cues: [
               "Ấn gót chân, nhấc mũi chân, lên đỉnh ống đồng vuông góc sàn siết mông 2s. Đủ 3x15 @ 5kg -> đổi lên Kettlebell 12kg."
-            ]
-          },
-          {
-            id: "v8_hollow",
-            name: "Hollow Body Hold (Thay thế Plank)",
-            equipment: "bodyweight",
-            trackingType: "timed_hold",
-            sets: 3,
-            reps: 1,
-            workSec: 45,
-            maxWorkSec: 60,
-            restSec: 60,
-            weight: 0,
-            tempo: "Tĩnh",
-            targetRir: 1,
-            confirmNeeded: 2,
-            jointTags: [],
-            cues: [
-              "Ép chặt lưng dưới xuống sàn tuyệt đối suốt 45s. Khi thấy nhẹ, vươn dần hai tay qua đầu để tăng đòn bẩy."
             ]
           }
         ]

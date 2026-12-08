@@ -87,7 +87,7 @@ export const SKILL_TREES = [
       { id: "ls_1", name: "Bậc 1: Parallettes Tuck L-Sit", target: "3 x 20s nhấn vai giải nén cột sống" },
       { id: "ls_2", name: "Bậc 2: RTO Ring Support Hold (Xoay Ring 45°)", target: "3 x 30s thẳng khớp khuỷu tay" },
       { id: "ls_3", name: "Bậc 3: One-Leg L-Sit trên Parallettes", target: "3 x 15s mỗi chân" },
-      { id: "ls_4", name: "Bậc 4: Full L-Sit / Ring Tuck L-Sit", target: "3 x 10-15s chuẩn kỹ thuật" }
+      { id: "ls_4", name: "Bậc 4: Full L-Sit Trên Parallettes / Ring Tuck L-Sit", target: "3 x 20s chuẩn kỹ thuật (xác nhận 3 buổi)" }
     ]
   }
 ];
