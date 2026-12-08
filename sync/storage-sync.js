@@ -241,9 +241,11 @@ export function buildProfileFromTemplate(profileId, displayName, templateId) {
     displayName,
     theme: "dark",
     activeProgram: program,
+    currentCycle: 1,
     currentWeek: Number(program.defaultStartWeek || 1),
     currentDayIndex: Number(program.defaultStartDayIndex || 0),
     exerciseStates,
+    sessionDrafts: {},
     equipmentProfile,
     audioSettings: {
       melodyStyle: "victory_arp",
@@ -304,6 +306,12 @@ export function loadAppStore() {
     }
     let upgradedAny = false;
     for (const prof of Object.values(parsed.profiles)) {
+      if (!prof.currentCycle || Number(prof.currentCycle) < 1) {
+        prof.currentCycle = 1;
+      }
+      if (!prof.sessionDrafts || typeof prof.sessionDrafts !== "object") {
+        prof.sessionDrafts = {};
+      }
       if (upgradeProfileBuiltInTemplate(prof)) {
         upgradedAny = true;
       }

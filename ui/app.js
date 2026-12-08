@@ -4,6 +4,12 @@ import {
   stopTempoPacemaker
 } from "../engine/audio-timers.js";
 import {
+  buildSlotKey,
+  getCurrentCycle,
+  hasDraftActivity,
+  serializeSessionDraft
+} from "../engine/workout-history.js";
+import {
   getActiveProfile,
   loadAppStore,
   loadCloudConfig,
@@ -15,7 +21,7 @@ import { renderBuilderView } from "./builder-view.js";
 import { ICONS } from "./icons.js";
 import { renderProgressView } from "./progress-view.js";
 import { renderSettingsView } from "./settings-view.js";
-import { createWorkoutSessionDraft, renderWorkoutView } from "./workout-view.js";
+import { resolveActiveSessionDraft, renderWorkoutView } from "./workout-view.js";
 
 let appStore = null;
 let activeTab = "workout";
@@ -58,7 +64,7 @@ function updateTopbar() {
     profile.activeProgram.days[
       Math.min(profile.currentDayIndex || 0, profile.activeProgram.days.length - 1)
     ];
-  document.getElementById("hdr-sub-info").textContent = `Tuần ${profile.currentWeek} · ${day ? day.name : ""}`;
+  document.getElementById("hdr-sub-info").textContent = `Chu kỳ ${getCurrentCycle(profile)} · Tuần ${profile.currentWeek} · ${day ? day.name : ""}`;
 
   const syncBadge = document.getElementById("hdr-sync-badge");
   if (cloudCfg.session) {
@@ -155,14 +161,14 @@ function renderActiveTab() {
   const handleMutate = (mutatorFn, resetSession = false) => {
     updateActiveProfile(appStore, mutatorFn);
     if (resetSession) {
-      sessionDraft = createWorkoutSessionDraft(getActiveProfile(appStore));
+      sessionDraft = resolveActiveSessionDraft(getActiveProfile(appStore));
     }
     renderActiveTab();
   };
 
   if (activeTab === "workout") {
     if (!sessionDraft) {
-      sessionDraft = createWorkoutSessionDraft(profile);
+      sessionDraft = resolveActiveSessionDraft(profile);
     }
     renderWorkoutView({
       container: viewRoot,
@@ -171,6 +177,24 @@ function renderActiveTab() {
       onMutateProfile: handleMutate,
       onUpdateDraft(nextDraft) {
         sessionDraft = nextDraft;
+        const activeProf = getActiveProfile(appStore);
+        if (activeProf && nextDraft && !nextDraft.isReviewMode && !nextDraft.playgroundBackup) {
+          const slotKey = buildSlotKey(
+            nextDraft.programId,
+            nextDraft.cycle || getCurrentCycle(activeProf),
+            nextDraft.week,
+            nextDraft.dayId
+          );
+          if (!activeProf.sessionDrafts || typeof activeProf.sessionDrafts !== "object") {
+            activeProf.sessionDrafts = {};
+          }
+          if (hasDraftActivity(nextDraft)) {
+            activeProf.sessionDrafts[slotKey] = serializeSessionDraft(nextDraft);
+          } else {
+            delete activeProf.sessionDrafts[slotKey];
+          }
+          saveAppStore(appStore);
+        }
         renderActiveTab();
       },
       onShowTimerDock: showTimerDock,
@@ -185,7 +209,7 @@ function renderActiveTab() {
       profile,
       onMutateProfile: handleMutate,
       onResetDraft() {
-        sessionDraft = createWorkoutSessionDraft(getActiveProfile(appStore));
+        sessionDraft = resolveActiveSessionDraft(getActiveProfile(appStore));
       }
     });
     return;
@@ -195,7 +219,18 @@ function renderActiveTab() {
     renderProgressView({
       container: viewRoot,
       profile,
-      onMutateProfile: handleMutate
+      onMutateProfile: handleMutate,
+      onOpenWorkoutSlot({ cycle, week, dayIndex }) {
+        updateActiveProfile(appStore, (p) => {
+          p.currentCycle = Math.max(1, Number(cycle || 1));
+          p.currentWeek = Math.max(1, Number(week || 1));
+          p.currentDayIndex = Math.max(0, Number(dayIndex || 0));
+        });
+        activeTab = "workout";
+        sessionDraft = resolveActiveSessionDraft(getActiveProfile(appStore));
+        renderActiveTab();
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      }
     });
     return;
   }
@@ -207,7 +242,7 @@ function renderActiveTab() {
       profile,
       onMutateProfile: handleMutate,
       onFullReload() {
-        sessionDraft = createWorkoutSessionDraft(getActiveProfile(appStore));
+        sessionDraft = resolveActiveSessionDraft(getActiveProfile(appStore));
         renderActiveTab();
       }
     });
@@ -217,7 +252,7 @@ function renderActiveTab() {
 function initApp() {
   try {
     appStore = loadAppStore();
-    sessionDraft = createWorkoutSessionDraft(getActiveProfile(appStore));
+    sessionDraft = resolveActiveSessionDraft(getActiveProfile(appStore));
   } catch (err) {
     document.getElementById("main-view").innerHTML = `
       <div class="banner banner-blocked">${escapeHtml(err.message)}</div>
@@ -245,7 +280,7 @@ function initApp() {
     const curIdx = ids.indexOf(appStore.activeProfileId);
     appStore.activeProfileId = ids[(curIdx + 1) % ids.length];
     saveAppStore(appStore);
-    sessionDraft = createWorkoutSessionDraft(getActiveProfile(appStore));
+    sessionDraft = resolveActiveSessionDraft(getActiveProfile(appStore));
     renderActiveTab();
   });
 

@@ -193,6 +193,261 @@ input[type="number"],
   gap: 8px;
 }
 
+.training-kpi-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.training-kpi-badges {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.cycle-controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.cycle-select {
+  width: auto;
+  min-width: 128px;
+  height: 30px;
+  min-height: 30px;
+  padding: 2px 8px;
+  font-size: 12px;
+}
+
+.week-tabs-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+  gap: 6px;
+}
+
+.week-tab-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 7px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-elevated);
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  cursor: pointer;
+  text-align: left;
+  transition: background-color 0.14s ease, border-color 0.14s ease;
+}
+
+.week-tab-btn:hover {
+  background-color: var(--bg-interactive-hover);
+}
+
+.week-tab-title {
+  font-size: 12.5px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.week-tab-sub {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+}
+
+.week-tab-btn.is-pass {
+  border-color: var(--state-pass-border);
+}
+
+.week-tab-btn.is-pass .week-tab-sub {
+  color: var(--state-pass-fg);
+}
+
+.week-tab-btn.is-partial {
+  border-color: var(--state-caution-border);
+}
+
+.week-tab-btn.is-partial .week-tab-sub {
+  color: var(--state-caution-fg);
+}
+
+.week-tab-btn.is-draft {
+  border-color: var(--state-info-border);
+}
+
+.week-tab-btn.is-draft .week-tab-sub {
+  color: var(--state-info-fg);
+}
+
+.week-tab-btn.active {
+  background-color: var(--state-info-bg);
+  border-color: var(--border-focus);
+  box-shadow: inset 0 0 0 1px var(--border-focus);
+}
+
+.day-pills-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(46px, 1fr));
+  gap: 6px;
+}
+
+.day-pill-btn {
+  min-height: 38px;
+  padding: 4px 6px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-elevated);
+  color: var(--text-secondary);
+  font-family: var(--font-sans);
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  transition: background-color 0.14s ease, border-color 0.14s ease;
+}
+
+.day-pill-btn:hover {
+  background-color: var(--bg-interactive-hover);
+}
+
+.day-pill-mark {
+  font-size: 11px;
+  line-height: 1;
+}
+
+.day-pill-btn.state-pass {
+  background-color: var(--state-pass-bg);
+  border-color: var(--state-pass-border);
+  color: var(--state-pass-fg);
+}
+
+.day-pill-btn.state-partial {
+  background-color: var(--state-caution-bg);
+  border-color: var(--state-caution-border);
+  color: var(--state-caution-fg);
+}
+
+.day-pill-btn.state-draft {
+  background-color: var(--state-info-bg);
+  border-color: var(--state-info-border);
+  color: var(--state-info-fg);
+}
+
+.day-pill-btn.state-pending .day-pill-mark {
+  color: var(--text-muted);
+  opacity: 0.65;
+}
+
+.day-pill-btn.active {
+  border-color: var(--border-focus);
+  box-shadow: 0 0 0 2px var(--set-next-ring);
+  color: var(--text-primary);
+}
+
+.day-pill-btn.active.state-pass {
+  color: var(--state-pass-fg);
+}
+
+.day-pill-btn.active.state-partial {
+  color: var(--state-caution-fg);
+}
+
+.day-pill-btn.active.state-draft {
+  color: var(--state-info-fg);
+}
+
+.active-day-heading {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--text-primary);
+  line-height: 1.3;
+  padding-top: 2px;
+}
+
+.review-mode-banner {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.review-banner-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.review-missed-list {
+  margin-top: 4px;
+  font-size: 12px;
+  line-height: 1.4;
+  opacity: 0.92;
+}
+
+.ex-verdict-tag {
+  margin-left: 4px;
+  font-size: 11px;
+  padding: 1px 7px;
+}
+
+.history-filter-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 10px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.history-filter-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.history-ex-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--text-secondary);
+}
+
+.history-ex-item.is-pass {
+  color: var(--text-secondary);
+}
+
+.history-ex-item.is-partial {
+  color: var(--state-caution-fg);
+}
+
+.set-slot[disabled],
+.weight-pill[disabled],
+.rir-seg-btn[disabled] {
+  cursor: default;
+  opacity: 0.94;
+}
+
+.set-slot[disabled]:hover .set-circle,
+.set-slot[disabled]:active .set-circle {
+  transform: none;
+}
+
 .compact-select {
   height: 38px;
   min-height: 38px;
@@ -760,6 +1015,8 @@ textarea:focus,
 .rir-seg-btn:focus-visible,
 .chip-btn:focus-visible,
 .topbar-pill:focus-visible,
+.week-tab-btn:focus-visible,
+.day-pill-btn:focus-visible,
 .nav-btn:focus-visible {
   outline: 2px solid var(--border-focus);
   outline-offset: 1px;

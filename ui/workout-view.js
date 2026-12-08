@@ -14,6 +14,15 @@ import {
   getEffectivePrescription,
   isDeloadWeekActive
 } from "../engine/progression.js";
+import {
+  buildSlotKey,
+  computeTrainingOverview,
+  evaluateLoggedExercise,
+  findLatestLogForSlot,
+  getCurrentCycle,
+  hasDraftActivity,
+  reconstructReviewDraftFromLog
+} from "../engine/workout-history.js";
 import { ICONS } from "./icons.js";
 
 function escapeHtml(str) {
@@ -37,6 +46,22 @@ function formatRestCompact(sec) {
   return `${n}s`;
 }
 
+function formatDateTimeShort(isoStr) {
+  if (!isoStr) {
+    return "";
+  }
+  const d = new Date(isoStr);
+  if (Number.isNaN(d.getTime())) {
+    return "";
+  }
+  return d.toLocaleString("vi-VN", {
+    day: "2-digit",
+    month: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit"
+  });
+}
+
 function getRecentPoorSleep(profile) {
   const today = new Date().toISOString().slice(0, 10);
   const yesterday = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
@@ -51,10 +76,11 @@ function getRecentPoorSleep(profile) {
   return false;
 }
 
-export function createWorkoutSessionDraft(profile) {
+export function createWorkoutSessionDraft(profile, options = {}) {
   const program = profile.activeProgram;
   const dayIndex = Math.min(profile.currentDayIndex || 0, program.days.length - 1);
   const day = program.days[dayIndex];
+  const currentCycle = getCurrentCycle(profile);
   const currentWeek = Number(profile.currentWeek || 1);
 
   const exerciseProgress = {};
@@ -79,11 +105,15 @@ export function createWorkoutSessionDraft(profile) {
 
   return {
     programId: program.id,
+    cycle: currentCycle,
     week: currentWeek,
     dayIndex,
     dayId: day.id,
     startedAt: new Date().toISOString(),
     warmupOpen: false,
+    isReviewMode: false,
+    isRetake: Boolean(options.isRetake),
+    reviewLog: null,
     exerciseProgress,
     backOffProgress,
     rirSelections,
@@ -93,6 +123,88 @@ export function createWorkoutSessionDraft(profile) {
     activeCircuitPointer: { round: 0, exIdx: 0 },
     lastReport: null
   };
+}
+
+export function resolveActiveSessionDraft(profile) {
+  const program = profile.activeProgram;
+  const dayIndex = Math.min(profile.currentDayIndex || 0, program.days.length - 1);
+  const day = program.days[dayIndex];
+  const currentCycle = getCurrentCycle(profile);
+  const currentWeek = Number(profile.currentWeek || 1);
+  const slotKey = buildSlotKey(program.id, currentCycle, currentWeek, day.id);
+
+  const saved = profile.sessionDrafts && profile.sessionDrafts[slotKey];
+  if (saved && hasDraftActivity(saved)) {
+    const fresh = createWorkoutSessionDraft(profile, { isRetake: Boolean(saved.isRetake) });
+    for (const ex of day.exercises) {
+      const expectedLen = fresh.exerciseProgress[ex.id].length;
+      const savedArr = saved.exerciseProgress && saved.exerciseProgress[ex.id];
+      if (Array.isArray(savedArr)) {
+        fresh.exerciseProgress[ex.id] = Array.from({ length: expectedLen }, (_, idx) =>
+          idx < savedArr.length ? savedArr[idx] : null
+        );
+      }
+      if (fresh.backOffProgress[ex.id] !== undefined && saved.backOffProgress) {
+        fresh.backOffProgress[ex.id] = saved.backOffProgress[ex.id] ?? null;
+      }
+      if (saved.rirSelections && saved.rirSelections[ex.id] !== undefined) {
+        fresh.rirSelections[ex.id] = Number(saved.rirSelections[ex.id]);
+      }
+    }
+    fresh.startedAt = saved.startedAt || fresh.startedAt;
+    fresh.warmupOpen = Boolean(saved.warmupOpen);
+    fresh.selectedJointIssueIds = [...(saved.selectedJointIssueIds || [])];
+    fresh.activeCircuitPointer = saved.activeCircuitPointer
+      ? { ...saved.activeCircuitPointer }
+      : { round: 0, exIdx: 0 };
+    return fresh;
+  }
+
+  const latestLog = findLatestLogForSlot(
+    profile,
+    program.id,
+    currentCycle,
+    currentWeek,
+    day.id
+  );
+  if (latestLog) {
+    return reconstructReviewDraftFromLog(
+      profile,
+      day,
+      dayIndex,
+      currentWeek,
+      currentCycle,
+      latestLog
+    );
+  }
+
+  return createWorkoutSessionDraft(profile);
+}
+
+function findNextPendingSlot(overview, currentWeek, currentDayIndex) {
+  const weeks = overview.weeksSummary || [];
+  // First search forward from current position in current cycle
+  for (let wIdx = currentWeek - 1; wIdx < weeks.length; wIdx += 1) {
+    const wSum = weeks[wIdx];
+    const startD = wIdx === currentWeek - 1 ? currentDayIndex + 1 : 0;
+    for (let dIdx = startD; dIdx < wSum.daySlots.length; dIdx += 1) {
+      const slot = wSum.daySlots[dIdx];
+      if (slot.state === "draft" || slot.state === "pending") {
+        return { week: wSum.week, dayIndex: slot.dayIndex, label: `Tuần ${wSum.week} · ${slot.shortCode}` };
+      }
+    }
+  }
+  // Then wrap from Week 1
+  for (let wIdx = 0; wIdx < weeks.length; wIdx += 1) {
+    const wSum = weeks[wIdx];
+    for (let dIdx = 0; dIdx < wSum.daySlots.length; dIdx += 1) {
+      const slot = wSum.daySlots[dIdx];
+      if (slot.state === "draft" || slot.state === "pending") {
+        return { week: wSum.week, dayIndex: slot.dayIndex, label: `Tuần ${wSum.week} · ${slot.shortCode}` };
+      }
+    }
+  }
+  return null;
 }
 
 export function renderWorkoutView({
@@ -107,39 +219,103 @@ export function renderWorkoutView({
   const program = profile.activeProgram;
   const dayIndex = Math.min(profile.currentDayIndex || 0, program.days.length - 1);
   const day = program.days[dayIndex];
+  const currentCycle = getCurrentCycle(profile);
   const currentWeek = Number(profile.currentWeek || 1);
   const isDeload = isDeloadWeekActive(program, currentWeek);
   const isCircuit = day.workoutStyle === "circuit";
+  const slotKey = buildSlotKey(program.id, currentCycle, currentWeek, day.id);
 
   if (
     !sessionDraft ||
     sessionDraft.programId !== program.id ||
+    Number(sessionDraft.cycle || 1) !== currentCycle ||
     sessionDraft.week !== currentWeek ||
     sessionDraft.dayId !== day.id
   ) {
-    onUpdateDraft(createWorkoutSessionDraft(profile));
+    onUpdateDraft(resolveActiveSessionDraft(profile));
     return;
   }
+
+  const isReviewMode = Boolean(sessionDraft.isReviewMode && sessionDraft.reviewLog);
+  const reviewLog = sessionDraft.reviewLog || null;
+  const overview = computeTrainingOverview(profile);
+  const activeWeekSummary =
+    overview.weeksSummary[Math.min(currentWeek - 1, overview.weeksSummary.length - 1)] ||
+    overview.weeksSummary[0];
+  const existingSlotLog = findLatestLogForSlot(
+    profile,
+    program.id,
+    currentCycle,
+    currentWeek,
+    day.id
+  );
+  const nextPendingSlot = findNextPendingSlot(overview, currentWeek, dayIndex);
 
   const activeAlerts = (profile.activeJointAlerts || [])
     .map((id) => JOINT_QRH_CATALOG.find((j) => j.id === id))
     .filter(Boolean);
 
-  const weekOptions = Array.from({ length: Math.max(1, program.cycleWeeks || 1) }, (_, idx) => {
-    const w = idx + 1;
-    const dlTag = w === Number(program.deloadWeek) ? " · Deload" : "";
-    return `<option value="${w}" ${w === currentWeek ? "selected" : ""}>Tuần ${w}${dlTag}</option>`;
+  const cycleOptions = Array.from({ length: Math.max(1, overview.maxCycle) }, (_, idx) => {
+    const c = idx + 1;
+    const suffix =
+      c === currentCycle ? ` (${overview.cycleDoneSlots}/${overview.cycleTargetSessions})` : "";
+    return `<option value="${c}" ${c === currentCycle ? "selected" : ""}>Chu kỳ ${c}${suffix}</option>`;
   }).join("");
 
-  const dayOptions = program.days
-    .map(
-      (d, idx) =>
-        `<option value="${idx}" ${idx === dayIndex ? "selected" : ""}>${escapeHtml(d.name)}</option>`
-    )
+  const weekTabsHtml = overview.weeksSummary
+    .map((wSum) => {
+      const isCur = wSum.week === currentWeek;
+      let statusCls = "";
+      if (wSum.totalDays > 0 && wSum.passedDays === wSum.totalDays) {
+        statusCls = "is-pass";
+      } else if (wSum.partialDays > 0) {
+        statusCls = "is-partial";
+      } else if (wSum.draftDays > 0) {
+        statusCls = "is-draft";
+      }
+      let subText = `${wSum.doneDays}/${wSum.totalDays} buổi`;
+      if (wSum.totalDays > 0 && wSum.passedDays === wSum.totalDays) {
+        subText += " ✓";
+      } else if (wSum.partialDays > 0) {
+        subText += ` · ${wSum.partialDays} chưa đạt`;
+      } else if (wSum.draftDays > 0) {
+        subText += " · đang tập";
+      }
+      return `<button type="button" class="week-tab-btn ${isCur ? "active" : ""} ${statusCls}" data-action="select-week" data-week="${wSum.week}">
+        <span class="week-tab-title">Tuần ${wSum.week}${wSum.isDeload ? " · DL" : ""}</span>
+        <span class="week-tab-sub">${subText}</span>
+      </button>`;
+    })
+    .join("");
+
+  const dayPillsHtml = (activeWeekSummary ? activeWeekSummary.daySlots : [])
+    .map((slot) => {
+      const isCur = slot.dayIndex === dayIndex;
+      const stateIcon =
+        slot.state === "pass"
+          ? "✓"
+          : slot.state === "partial"
+          ? "!"
+          : slot.state === "draft"
+          ? "●"
+          : "○";
+      const stateTitle =
+        slot.state === "pass"
+          ? "Đã hoàn tất — Đạt chuẩn"
+          : slot.state === "partial"
+          ? "Đã tập — Chưa đạt đủ chỉ tiêu"
+          : slot.state === "draft"
+          ? "Đang tập dở (đã tự lưu)"
+          : "Chưa tập";
+      return `<button type="button" class="day-pill-btn ${isCur ? "active" : ""} state-${slot.state}" data-action="select-day" data-day-idx="${slot.dayIndex}" title="${escapeHtml(slot.name)} (${stateTitle})">
+        <span class="day-pill-code">${escapeHtml(slot.shortCode)}</span>
+        <span class="day-pill-mark" aria-hidden="true">${stateIcon}</span>
+      </button>`;
+    })
     .join("");
 
   const alertHtml =
-    activeAlerts.length > 0
+    !isReviewMode && activeAlerts.length > 0
       ? `<div class="banner banner-caution">
           <strong>Cảnh báo Bảo vệ Khớp từ buổi trước:</strong>
           <ul style="margin:6px 0 0 18px;padding:0;">
@@ -170,6 +346,48 @@ export function renderWorkoutView({
       </div>`
     : "";
 
+  let reviewBannerHtml = "";
+  if (isReviewMode && reviewLog) {
+    const isPass = reviewLog.sessionStatus === "pass";
+    const dtLabel = formatDateTimeShort(reviewLog.date);
+    const missedExercises = (reviewLog.exercises || []).filter((e) => e.status !== "pass");
+    const missedSummaryHtml =
+      !isPass && missedExercises.length > 0
+        ? `<div class="review-missed-list">
+            Chưa đạt: ${missedExercises
+              .map((m) => `${escapeHtml(m.name)} (${escapeHtml(m.failReason || "Chưa đạt")})`)
+              .join(" · ")}
+          </div>`
+        : "";
+    reviewBannerHtml = `<div class="banner ${isPass ? "banner-pass" : "banner-caution"} review-mode-banner">
+      <div class="review-banner-top">
+        <div>
+          <strong>${
+            isPass
+              ? `✓ Đã hoàn tất buổi này${dtLabel ? ` (${dtLabel})` : ""} — ĐẠT CHUẨN (${reviewLog.passedCount}/${reviewLog.totalCount} bài)`
+              : `⚠ Đã lưu buổi này${dtLabel ? ` (${dtLabel})` : ""} — CHƯA ĐẠT ĐỦ (${reviewLog.passedCount}/${reviewLog.totalCount} bài đạt)`
+          }</strong>
+          ${missedSummaryHtml}
+        </div>
+        <div class="row-actions" style="gap:6px;">
+          <button type="button" class="tool-pill primary" data-action="retake-slot">
+            ${ICONS.refresh}
+            <span>Tập lại / Ghi lại</span>
+          </button>
+        </div>
+      </div>
+    </div>`;
+  } else if (sessionDraft.isRetake && existingSlotLog) {
+    reviewBannerHtml = `<div class="banner banner-info review-mode-banner">
+      <div class="review-banner-top">
+        <div>
+          <strong>Đang ghi lại kết quả mới</strong> cho ${escapeHtml(day.name)} (Chu kỳ ${currentCycle} · Tuần ${currentWeek}).
+        </div>
+        <button type="button" class="tool-pill" data-action="cancel-retake">Hủy ghi lại</button>
+      </div>
+    </div>`;
+  }
+
   const exercisesHtml = day.exercises
     .map((ex, exIdx) => {
       const presc = getEffectivePrescription(
@@ -186,15 +404,27 @@ export function renderWorkoutView({
         hasBackOff && sessionDraft.backOffProgress
           ? sessionDraft.backOffProgress[ex.id] ?? null
           : null;
+      const loggedExReview = isReviewMode
+        ? (reviewLog.exercises || []).find(
+            (item) => (item.exerciseId && item.exerciseId === ex.id) || item.name === ex.name
+          )
+        : null;
+      const displayWeight =
+        isReviewMode && loggedExReview ? Number(loggedExReview.weight || 0) : presc.weight;
+
       const mainSetsDone =
         progressArr.length > 0 && progressArr.every((v) => v !== null && Number(v) > 0);
-      const isExComplete =
-        mainSetsDone && (!hasBackOff || (backOffVal !== null && Number(backOffVal) > 0));
-      const firstPendingIdx = progressArr.findIndex((v) => v === null);
-      const loadingHint = computeLoadingHint(ex, presc.weight, profile.equipmentProfile);
+      const isExComplete = isReviewMode
+        ? loggedExReview
+          ? loggedExReview.status === "pass"
+          : false
+        : mainSetsDone && (!hasBackOff || (backOffVal !== null && Number(backOffVal) > 0));
+      const firstPendingIdx = isReviewMode ? -1 : progressArr.findIndex((v) => v === null);
+      const loadingHint = computeLoadingHint(ex, displayWeight, profile.equipmentProfile);
       const hasTempo = Boolean(parseTempoSpec(ex.tempo));
       const isTempoPlaying = sessionDraft.activeTempoExerciseId === ex.id;
       const isActiveCircuitRow =
+        !isReviewMode &&
         isCircuit &&
         sessionDraft.activeCircuitPointer &&
         sessionDraft.activeCircuitPointer.exIdx === exIdx &&
@@ -215,15 +445,16 @@ export function renderWorkoutView({
         ? "Mỗi đầu phút"
         : `Nghỉ ${formatRestCompact(presc.restSec)}`;
 
+      const reviewDisAttr = isReviewMode ? "disabled" : "";
       const weightPillHtml =
-        presc.weight > 0
-          ? `<button type="button" class="weight-pill" data-action="quick-adjust-weight" data-ex-id="${ex.id}" title="Chạm để sửa mức tạ">
-              <span>${presc.weight} kg${presc.atCeiling ? " · Trần" : ""}</span>
-              ${ICONS.edit}
+        displayWeight > 0
+          ? `<button type="button" class="weight-pill" data-action="quick-adjust-weight" data-ex-id="${ex.id}" ${reviewDisAttr} title="${isReviewMode ? "Mức tạ đã lưu" : "Chạm để sửa mức tạ"}">
+              <span>${displayWeight} kg${!isReviewMode && presc.atCeiling ? " · Trần" : ""}</span>
+              ${isReviewMode ? "" : ICONS.edit}
             </button>`
-          : `<button type="button" class="weight-pill bodyweight" data-action="quick-adjust-weight" data-ex-id="${ex.id}" title="Chạm nếu thêm tạ">
+          : `<button type="button" class="weight-pill bodyweight" data-action="quick-adjust-weight" data-ex-id="${ex.id}" ${reviewDisAttr} title="${isReviewMode ? "Bodyweight" : "Chạm nếu thêm tạ"}">
               <span>Bodyweight</span>
-              ${ICONS.edit}
+              ${isReviewMode ? "" : ICONS.edit}
             </button>`;
 
       const setsButtons = progressArr
@@ -235,9 +466,11 @@ export function renderWorkoutView({
               ? 1
               : presc.reps;
 
-          const isNextSet = isCircuit
-            ? isActiveCircuitRow && sessionDraft.activeCircuitPointer.round === setIdx
-            : setIdx === firstPendingIdx;
+          const isNextSet =
+            !isReviewMode &&
+            (isCircuit
+              ? isActiveCircuitRow && sessionDraft.activeCircuitPointer.round === setIdx
+              : setIdx === firstPendingIdx);
 
           let stateCls = "";
           let circleLabel = "";
@@ -270,11 +503,11 @@ export function renderWorkoutView({
             captionLabel = `Phút ${setIdx + 1}`;
           } else if (ex.unilateral) {
             captionLabel = `H${setIdx + 1} · T/P`;
-          } else if (presc.weight > 0) {
-            captionLabel = `${presc.weight}kg`;
+          } else if (displayWeight > 0) {
+            captionLabel = `${displayWeight}kg`;
           }
 
-          return `<button type="button" class="set-slot ${stateCls} ${isNextSet ? "next-up" : ""}" data-action="tap-set" data-ex-id="${ex.id}" data-ex-idx="${exIdx}" data-set-idx="${setIdx}" aria-label="Hiệp ${setIdx + 1}">
+          return `<button type="button" class="set-slot ${stateCls} ${isNextSet ? "next-up" : ""}" data-action="tap-set" data-ex-id="${ex.id}" data-ex-idx="${exIdx}" data-set-idx="${setIdx}" ${reviewDisAttr} aria-label="Hiệp ${setIdx + 1}">
             <span class="set-circle">${circleLabel}</span>
             <span class="set-caption">${captionLabel}</span>
           </button>`;
@@ -284,7 +517,7 @@ export function renderWorkoutView({
       let backOffBtnHtml = "";
       if (hasBackOff) {
         const boTarget = presc.backOff.reps;
-        const isNextBackOff = firstPendingIdx === -1 && backOffVal === null;
+        const isNextBackOff = !isReviewMode && firstPendingIdx === -1 && backOffVal === null;
         let boStateCls = "";
         let boCircleLabel = `${boTarget}${presc.backOff.isAmrap ? "+" : ""}`;
         let boCaption = `${presc.backOff.weight}kg · Xả`;
@@ -299,7 +532,7 @@ export function renderWorkoutView({
         }
         backOffBtnHtml = `
           <span class="backoff-sep" aria-hidden="true"></span>
-          <button type="button" class="set-slot backoff-slot ${boStateCls} ${isNextBackOff ? "next-up" : ""}" data-action="tap-backoff" data-ex-id="${ex.id}" data-ex-idx="${exIdx}" aria-label="Hiệp Back-off xả cơ" title="Hiệp Back-off xả cơ (Tempo ${escapeHtml(presc.backOff.tempo)}). Chạm lần 2 để sửa số reps thực tế.">
+          <button type="button" class="set-slot backoff-slot ${boStateCls} ${isNextBackOff ? "next-up" : ""}" data-action="tap-backoff" data-ex-id="${ex.id}" data-ex-idx="${exIdx}" ${reviewDisAttr} aria-label="Hiệp Back-off xả cơ" title="Hiệp Back-off xả cơ (Tempo ${escapeHtml(presc.backOff.tempo)}). Chạm lần 2 để sửa số reps thực tế.">
             <span class="set-circle">${boCircleLabel}</span>
             <span class="set-caption">${boCaption}</span>
           </button>`;
@@ -310,21 +543,30 @@ export function renderWorkoutView({
         : "";
 
       const autoTimerBtn =
-        ex.trackingType === "emom" ||
-        ex.trackingType === "interval" ||
-        ex.trackingType === "timed_hold"
+        !isReviewMode &&
+        (ex.trackingType === "emom" ||
+          ex.trackingType === "interval" ||
+          ex.trackingType === "timed_hold")
           ? `<button type="button" class="tool-pill primary" data-action="run-auto-timer" data-ex-id="${ex.id}">
               ${ICONS.play}
               <span>${ex.unilateral ? "Đếm 2 bên" : "Đếm giờ"}</span>
             </button>`
           : "";
 
-      const tempoBtn = hasTempo
-        ? `<button type="button" class="tool-pill tempo-pill ${isTempoPlaying ? "active" : ""}" data-action="toggle-tempo" data-ex-id="${ex.id}" data-tempo="${escapeHtml(ex.tempo)}" title="Bật/tắt tiếng đếm nhịp Tempo">
-            ${isTempoPlaying ? ICONS.stop : ICONS.volume}
-            <span class="tempo-btn-label">${escapeHtml(isTempoPlaying && sessionDraft.tempoStatusText ? sessionDraft.tempoStatusText : `Nhịp ${ex.tempo}`)}</span>
-          </button>`
-        : "";
+      const tempoBtn =
+        !isReviewMode && hasTempo
+          ? `<button type="button" class="tool-pill tempo-pill ${isTempoPlaying ? "active" : ""}" data-action="toggle-tempo" data-ex-id="${ex.id}" data-tempo="${escapeHtml(ex.tempo)}" title="Bật/tắt tiếng đếm nhịp Tempo">
+              ${isTempoPlaying ? ICONS.stop : ICONS.volume}
+              <span class="tempo-btn-label">${escapeHtml(isTempoPlaying && sessionDraft.tempoStatusText ? sessionDraft.tempoStatusText : `Nhịp ${ex.tempo}`)}</span>
+            </button>`
+          : "";
+
+      const exVerdictBadgeHtml =
+        isReviewMode && loggedExReview
+          ? loggedExReview.status === "pass"
+            ? `<span class="badge badge-pass ex-verdict-tag">${ICONS.check}<span>Đạt</span></span>`
+            : `<span class="badge badge-caution ex-verdict-tag">${ICONS.alert}<span>${escapeHtml(loggedExReview.failReason || "Chưa đạt")}</span></span>`
+          : "";
 
       const rirInlineHtml =
         ex.trackingType !== "interval" && ex.trackingType !== "emom"
@@ -337,7 +579,7 @@ export function renderWorkoutView({
                     .map((r) => {
                       const sel = Number(sessionDraft.rirSelections[ex.id]) === r ? "selected" : "";
                       const txt = r === 3 ? "3+" : String(r);
-                      return `<button type="button" class="rir-seg-btn ${sel}" data-action="pick-rir" data-ex-id="${ex.id}" data-rir="${r}">${txt}</button>`;
+                      return `<button type="button" class="rir-seg-btn ${sel}" data-action="pick-rir" data-ex-id="${ex.id}" data-rir="${r}" ${reviewDisAttr}>${txt}</button>`;
                     })
                     .join("")}
                 </div>
@@ -368,6 +610,7 @@ export function renderWorkoutView({
             <h2 class="exercise-name">
               <span class="ex-index ${isExComplete ? "done" : ""}">${isExComplete ? "✓" : exIdx + 1}</span>
               <span>${escapeHtml(ex.name)}</span>
+              ${exVerdictBadgeHtml}
             </h2>
             <div class="ex-spec-line">
               ${weightPillHtml}
@@ -400,19 +643,21 @@ export function renderWorkoutView({
     .join("");
 
   const totalExercises = day.exercises.length;
-  const completedExercises = day.exercises.filter((ex) => {
-    const arr = sessionDraft.exerciseProgress[ex.id];
-    const mainDone =
-      Array.isArray(arr) && arr.length > 0 && arr.every((v) => v !== null && Number(v) > 0);
-    if (!mainDone) {
-      return false;
-    }
-    if (ex.backOff) {
-      const bo = sessionDraft.backOffProgress ? sessionDraft.backOffProgress[ex.id] : null;
-      return bo !== null && bo !== undefined && Number(bo) > 0;
-    }
-    return true;
-  }).length;
+  const completedExercises = isReviewMode
+    ? reviewLog.passedCount
+    : day.exercises.filter((ex) => {
+        const arr = sessionDraft.exerciseProgress[ex.id];
+        const mainDone =
+          Array.isArray(arr) && arr.length > 0 && arr.every((v) => v !== null && Number(v) > 0);
+        if (!mainDone) {
+          return false;
+        }
+        if (ex.backOff) {
+          const bo = sessionDraft.backOffProgress ? sessionDraft.backOffProgress[ex.id] : null;
+          return bo !== null && bo !== undefined && Number(bo) > 0;
+        }
+        return true;
+      }).length;
   const estimatedMinutes = isDeload
     ? Math.max(15, Math.round(((day.estimatedMinutes || 45) * 2) / 3))
     : day.estimatedMinutes || 45;
@@ -424,20 +669,86 @@ export function renderWorkoutView({
     </button>`;
   }).join("");
 
+  const bottomCardHtml = isReviewMode
+    ? `<div class="panel">
+        <div class="panel-body" style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
+          <div style="font-size:13px;color:var(--text-secondary);">
+            Buổi tập này đã được lưu trong lịch sử Chu kỳ ${currentCycle}. Chuyển sang buổi khác trên thanh phía trên hoặc bấm "Tập lại" nếu muốn ghi đè kết quả mới.
+          </div>
+          <div class="row-actions" style="gap:8px;">
+            ${
+              nextPendingSlot
+                ? `<button type="button" class="btn btn-primary btn-sm" data-action="jump-next-pending" data-week="${nextPendingSlot.week}" data-day-idx="${nextPendingSlot.dayIndex}">
+                    Đi tới buổi chưa tập (${escapeHtml(nextPendingSlot.label)})
+                  </button>`
+                : `<button type="button" class="btn btn-primary btn-sm" data-action="start-next-cycle">
+                    Hoàn tất chu kỳ → Sang Chu kỳ ${Math.max(currentCycle, overview.maxCycle) + 1}
+                  </button>`
+            }
+          </div>
+        </div>
+      </div>`
+    : `<div class="panel">
+        <div class="panel-header">
+          <h2 class="panel-title">Kiểm Tra Khớp Cuối Buổi (QRH) & Lưu Nhật Ký</h2>
+        </div>
+        <div class="panel-body" style="display:flex;flex-direction:column;gap:12px;">
+          <div style="font-size:12.5px;color:var(--text-secondary);">
+            Nếu có khớp hơi căng tức, chạm đánh dấu để buổi tới tự khóa tăng tạ và bật cảnh báo bảo vệ (êm ái hoàn toàn thì để trống):
+          </div>
+          <div class="row-actions">${jointCheckHtml}</div>
+          <button type="button" class="btn btn-primary btn-block" data-action="finish-workout">
+            ${ICONS.check}
+            <span>${sessionDraft.isRetake ? "Lưu Kết Quả Ghi Lại & Sang Buổi Kế Tiếp" : "Hoàn Tất Buổi Tập & Sang Buổi Kế Tiếp"}</span>
+          </button>
+        </div>
+      </div>`;
+
   container.innerHTML = `
     ${reportHtml}
     ${alertHtml}
 
-    <section class="session-strip" aria-label="Điều khiển buổi tập">
-      <div class="session-selectors">
-        <select id="sel-active-week" class="compact-select" aria-label="Chọn tuần hiện tại">${weekOptions}</select>
-        <select id="sel-active-day" class="compact-select" aria-label="Chọn buổi tập hôm nay">${dayOptions}</select>
+    <section class="session-strip" aria-label="Điều khiển buổi tập và tiến độ tuần">
+      <div class="training-kpi-bar">
+        <div class="training-kpi-badges">
+          <span class="badge badge-info">Đã tập: ${overview.totalLogged} buổi</span>
+          <span class="badge badge-pass">✓ ${overview.totalPassed} đạt</span>
+          <span class="badge ${overview.totalPartial > 0 ? "badge-caution" : ""}">${overview.totalPartial > 0 ? `⚠ ${overview.totalPartial} chưa đạt` : "0 chưa đạt"}</span>
+        </div>
+        <div class="cycle-controls">
+          <select id="sel-active-cycle" class="compact-select cycle-select" aria-label="Chọn chu kỳ">${cycleOptions}</select>
+          <button type="button" class="tool-pill" data-action="start-next-cycle" title="Sang chu kỳ mới (toàn bộ lịch sử cũ được giữ nguyên)">+ Chu kỳ mới</button>
+        </div>
       </div>
+
+      <div class="week-tabs-grid" role="tablist" aria-label="Chọn tuần trong chu kỳ">
+        ${weekTabsHtml}
+      </div>
+
+      <div class="day-pills-grid" role="tablist" aria-label="Chọn buổi tập trong tuần">
+        ${dayPillsHtml}
+      </div>
+
+      <div class="active-day-heading">${escapeHtml(day.name)}</div>
+
       <div class="session-subbar">
         <div class="session-meta">
-          <span class="badge ${completedExercises === totalExercises && totalExercises > 0 ? "badge-pass" : "badge-info"}">
-            ${completedExercises === totalExercises && totalExercises > 0 ? ICONS.check : ""}
-            <span>Đã xong ${completedExercises}/${totalExercises} bài</span>
+          <span class="badge ${
+            isReviewMode
+              ? reviewLog.sessionStatus === "pass"
+                ? "badge-pass"
+                : "badge-caution"
+              : completedExercises === totalExercises && totalExercises > 0
+              ? "badge-pass"
+              : "badge-info"
+          }">
+            ${
+              (isReviewMode && reviewLog.sessionStatus === "pass") ||
+              (!isReviewMode && completedExercises === totalExercises && totalExercises > 0)
+                ? ICONS.check
+                : ""
+            }
+            <span>${isReviewMode ? `Đạt ${completedExercises}/${totalExercises} bài` : `Đã xong ${completedExercises}/${totalExercises} bài`}</span>
           </span>
           <span>~${estimatedMinutes}p</span>
           ${isDeload ? `<span class="badge badge-caution">Deload -1/3 · 100% tạ</span>` : ""}
@@ -448,10 +759,14 @@ export function renderWorkoutView({
             ${ICONS.flame}
             <span>Khởi động</span>
           </button>
-          <button type="button" class="tool-pill" data-action="simulate-pass-session" title="Chạy thử mô phỏng đạt chuẩn +1 buổi">
-            ${ICONS.zap}
-            <span>Tập thử +1</span>
-          </button>
+          ${
+            !isReviewMode
+              ? `<button type="button" class="tool-pill" data-action="simulate-pass-session" title="Chạy thử mô phỏng đạt chuẩn +1 buổi">
+                  ${ICONS.zap}
+                  <span>Tập thử +1</span>
+                </button>`
+              : ""
+          }
           ${
             sessionDraft.playgroundBackup
               ? `<button type="button" class="tool-pill caution" data-action="restore-playground">
@@ -471,56 +786,115 @@ export function renderWorkoutView({
       }
     </section>
 
+    ${reviewBannerHtml}
+
     <div class="panel divider-list">
       ${exercisesHtml}
     </div>
 
-    <div class="panel">
-      <div class="panel-header">
-        <h2 class="panel-title">Kiểm Tra Khớp Cuối Buổi (QRH) & Lưu Nhật Ký</h2>
-      </div>
-      <div class="panel-body" style="display:flex;flex-direction:column;gap:12px;">
-        <div style="font-size:12.5px;color:var(--text-secondary);">
-          Nếu có khớp hơi căng tức, chạm đánh dấu để buổi tới tự khóa tăng tạ và bật cảnh báo bảo vệ (êm ái hoàn toàn thì để trống):
-        </div>
-        <div class="row-actions">${jointCheckHtml}</div>
-        <button type="button" class="btn btn-primary btn-block" data-action="finish-workout">
-          ${ICONS.check}
-          <span>Hoàn Tất Buổi Tập & Sang Buổi Kế Tiếp</span>
-        </button>
-      </div>
-    </div>
+    ${bottomCardHtml}
   `;
 
-  const weekSelect = container.querySelector("#sel-active-week");
-  const daySelect = container.querySelector("#sel-active-day");
+  const cycleSelect = container.querySelector("#sel-active-cycle");
+  if (cycleSelect) {
+    cycleSelect.addEventListener("change", (e) => {
+      const nextC = Math.max(1, Number(e.target.value || 1));
+      stopActiveTimer();
+      stopTempoPacemaker();
+      onClearTimerDock();
+      onMutateProfile((p) => {
+        p.currentCycle = nextC;
+      }, true);
+    });
+  }
 
-  weekSelect.addEventListener("change", (e) => {
-    const nextW = Number(e.target.value);
-    stopActiveTimer();
-    stopTempoPacemaker();
-    onClearTimerDock();
-    onMutateProfile((p) => {
-      p.currentWeek = nextW;
-    }, true);
-  });
-
-  daySelect.addEventListener("change", (e) => {
-    const nextD = Number(e.target.value);
-    stopActiveTimer();
-    stopTempoPacemaker();
-    onClearTimerDock();
-    onMutateProfile((p) => {
-      p.currentDayIndex = nextD;
-    }, true);
-  });
-
-  container.addEventListener("click", (e) => {
+  container.onclick = (e) => {
     const btn = e.target.closest("[data-action]");
-    if (!btn) {
+    if (!btn || btn.disabled) {
       return;
     }
     const action = btn.dataset.action;
+
+    if (action === "select-week") {
+      const nextW = Number(btn.dataset.week);
+      if (nextW === currentWeek) {
+        return;
+      }
+      stopActiveTimer();
+      stopTempoPacemaker();
+      onClearTimerDock();
+      onMutateProfile((p) => {
+        p.currentWeek = nextW;
+      }, true);
+      return;
+    }
+
+    if (action === "select-day") {
+      const nextD = Number(btn.dataset.dayIdx);
+      if (nextD === dayIndex) {
+        return;
+      }
+      stopActiveTimer();
+      stopTempoPacemaker();
+      onClearTimerDock();
+      onMutateProfile((p) => {
+        p.currentDayIndex = nextD;
+      }, true);
+      return;
+    }
+
+    if (action === "jump-next-pending") {
+      const targetW = Number(btn.dataset.week);
+      const targetD = Number(btn.dataset.dayIdx);
+      stopActiveTimer();
+      stopTempoPacemaker();
+      onClearTimerDock();
+      onMutateProfile((p) => {
+        p.currentWeek = targetW;
+        p.currentDayIndex = targetD;
+      }, true);
+      return;
+    }
+
+    if (action === "start-next-cycle") {
+      const nextC = Math.max(currentCycle, overview.maxCycle) + 1;
+      if (
+        !window.confirm(
+          `Bắt đầu Chu kỳ ${nextC} (từ Tuần 1)? Toàn bộ lịch sử tập của các chu kỳ trước vẫn được lưu nguyên vẹn.`
+        )
+      ) {
+        return;
+      }
+      stopActiveTimer();
+      stopTempoPacemaker();
+      onClearTimerDock();
+      onMutateProfile((p) => {
+        p.currentCycle = nextC;
+        p.currentWeek = 1;
+        p.currentDayIndex = 0;
+      }, true);
+      return;
+    }
+
+    if (action === "retake-slot") {
+      stopActiveTimer();
+      stopTempoPacemaker();
+      onClearTimerDock();
+      onUpdateDraft(createWorkoutSessionDraft(profile, { isRetake: true }));
+      return;
+    }
+
+    if (action === "cancel-retake") {
+      stopActiveTimer();
+      stopTempoPacemaker();
+      onClearTimerDock();
+      onMutateProfile((p) => {
+        if (p.sessionDrafts) {
+          delete p.sessionDrafts[slotKey];
+        }
+      }, true);
+      return;
+    }
 
     if (action === "dismiss-report") {
       sessionDraft.lastReport = null;
@@ -539,7 +913,9 @@ export function renderWorkoutView({
         sessionDraft.playgroundBackup ||
         JSON.stringify({
           exerciseStates: profile.exerciseStates,
-          currentWeek: profile.currentWeek
+          currentCycle: getCurrentCycle(profile),
+          currentWeek: profile.currentWeek,
+          sessionDrafts: profile.sessionDrafts || {}
         });
       const simReports = [];
       onMutateProfile((p) => {
@@ -594,8 +970,14 @@ export function renderWorkoutView({
       const parsed = JSON.parse(sessionDraft.playgroundBackup);
       onMutateProfile((p) => {
         p.exerciseStates = parsed.exerciseStates;
+        p.currentCycle = parsed.currentCycle || 1;
         p.currentWeek = parsed.currentWeek;
+        p.sessionDrafts = parsed.sessionDrafts || {};
       }, true);
+      return;
+    }
+
+    if (isReviewMode) {
       return;
     }
 
@@ -929,6 +1311,7 @@ export function renderWorkoutView({
           const boRaw = sessionDraft.backOffProgress
             ? sessionDraft.backOffProgress[ex.id] ?? null
             : null;
+          const loggedRir = sessionDraft.rirSelections[ex.id];
 
           const result = evaluateExerciseProgression({
             program,
@@ -937,11 +1320,20 @@ export function renderWorkoutView({
             savedState: curState,
             completedSetValues: normalizedArr,
             completedBackOffReps: boRaw,
-            loggedRir: sessionDraft.rirSelections[ex.id],
+            loggedRir,
             currentWeek,
             poorSleepRecent: poorSleep,
             activeJointAlertIds: activeJointTagList,
             equipmentProfile: p.equipmentProfile
+          });
+
+          const outcome = evaluateLoggedExercise({
+            exercise: ex,
+            prescBefore,
+            normalizedArr,
+            boRaw,
+            loggedRir,
+            isDeload
           });
 
           p.exerciseStates[ex.id] = result.nextState;
@@ -955,23 +1347,60 @@ export function renderWorkoutView({
             name: ex.name,
             weight: prescBefore.weight,
             sets: loggedSets,
-            rir: sessionDraft.rirSelections[ex.id]
+            rir: loggedRir,
+            targetRir: ex.targetRir ?? 0,
+            status: outcome.status,
+            failReason: outcome.failReason
           });
         }
 
+        const passedCount = logExercises.filter((item) => item.status === "pass").length;
+        const totalCount = day.exercises.length;
+        const sessionStatus = totalCount > 0 && passedCount === totalCount ? "pass" : "partial";
+
+        const normalizedSnapshotProgress = {};
+        for (const ex of day.exercises) {
+          const arr = sessionDraft.exerciseProgress[ex.id] || [];
+          normalizedSnapshotProgress[ex.id] = arr.map((v) => (v === null ? 0 : Number(v)));
+        }
+        const normalizedBackOff = {};
+        for (const [k, v] of Object.entries(sessionDraft.backOffProgress || {})) {
+          normalizedBackOff[k] = v === null || v === undefined ? 0 : Number(v);
+        }
+
         p.activeJointAlerts = [...sessionDraft.selectedJointIssueIds];
+        if (!Array.isArray(p.workoutLogs)) {
+          p.workoutLogs = [];
+        }
         p.workoutLogs.unshift({
           id: `log_${Date.now()}`,
           date: new Date().toISOString(),
+          programId: program.id,
           programName: program.name,
+          cycle: currentCycle,
           week: currentWeek,
           isDeload,
+          dayIndex,
+          dayId: day.id,
           dayName: day.name,
+          sessionStatus,
+          passedCount,
+          totalCount,
           jointIssues: [...sessionDraft.selectedJointIssueIds],
-          exercises: logExercises
+          exercises: logExercises,
+          snapshot: {
+            exerciseProgress: normalizedSnapshotProgress,
+            backOffProgress: normalizedBackOff,
+            rirSelections: { ...(sessionDraft.rirSelections || {}) },
+            selectedJointIssueIds: [...sessionDraft.selectedJointIssueIds]
+          }
         });
-        if (p.workoutLogs.length > 120) {
-          p.workoutLogs.length = 120;
+        if (p.workoutLogs.length > 360) {
+          p.workoutLogs.length = 360;
+        }
+
+        if (p.sessionDrafts && p.sessionDrafts[slotKey]) {
+          delete p.sessionDrafts[slotKey];
         }
 
         const totalDays = program.days.length;
@@ -980,14 +1409,19 @@ export function renderWorkoutView({
           p.currentDayIndex = dayIndex + 1;
         } else {
           p.currentDayIndex = 0;
-          p.currentWeek = currentWeek + 1 > totalWeeks ? 1 : currentWeek + 1;
+          if (currentWeek + 1 > totalWeeks) {
+            p.currentWeek = 1;
+            p.currentCycle = currentCycle + 1;
+          } else {
+            p.currentWeek = currentWeek + 1;
+          }
         }
       }, false);
 
-      const nextDraft = createWorkoutSessionDraft(profile);
+      const nextDraft = resolveActiveSessionDraft(profile);
       nextDraft.lastReport = reportItems;
       onUpdateDraft(nextDraft);
       window.scrollTo({ top: 0, behavior: "smooth" });
     }
-  });
+  };
 }

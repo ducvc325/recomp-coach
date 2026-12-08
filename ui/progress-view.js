@@ -1,5 +1,12 @@
 import { JOINT_QRH_CATALOG, SKILL_TREES } from "../data/qrh-joints.js";
+import { computeTrainingOverview } from "../engine/workout-history.js";
 import { ICONS } from "./icons.js";
+
+let historyFilter = {
+  status: "all",
+  week: "all"
+};
+let historyLimit = 30;
 
 function escapeHtml(str) {
   return String(str ?? "")
@@ -9,13 +16,47 @@ function escapeHtml(str) {
     .replace(/"/g, "&quot;");
 }
 
-export function renderProgressView({ container, profile, onMutateProfile }) {
+function formatLogExerciseHtml(ex) {
+  const weightTag = ex.weight > 0 ? ` @ ${ex.weight}kg` : "";
+  if (ex.status === "skipped") {
+    return `<span class="history-ex-item is-partial">⚠ ${escapeHtml(ex.name)}: <strong>Bỏ qua</strong></span>`;
+  }
+  if (ex.status === "partial") {
+    const reasonTag = ex.failReason ? ` (${escapeHtml(ex.failReason)})` : "";
+    return `<span class="history-ex-item is-partial">⚠ ${escapeHtml(ex.name)}: <strong>[${ex.sets.join(", ")}]</strong>${weightTag}${reasonTag}</span>`;
+  }
+  return `<span class="history-ex-item is-pass">✓ ${escapeHtml(ex.name)}: <strong>[${ex.sets.join(", ")}]</strong>${weightTag}</span>`;
+}
+
+export function renderProgressView({
+  container,
+  profile,
+  onMutateProfile,
+  onOpenWorkoutSlot
+}) {
   const todayKey = new Date().toISOString().slice(0, 10);
   const todayHabit = (profile.dailyHabits && profile.dailyHabits[todayKey]) || {
     proteinOk: false,
     sleepOk: true,
     jointsOk: true
   };
+
+  const overview = computeTrainingOverview(profile);
+  const allNormLogs = overview.allNormalizedLogs || [];
+  const totalAllLogs = allNormLogs.length;
+  const totalAllPassed = allNormLogs.filter((l) => l.sessionStatus === "pass").length;
+  const totalAllPartial = totalAllLogs - totalAllPassed;
+  const passRatePct = totalAllLogs > 0 ? Math.round((totalAllPassed / totalAllLogs) * 100) : 0;
+
+  const filteredLogs = allNormLogs.filter((norm) => {
+    if (historyFilter.status !== "all" && norm.sessionStatus !== historyFilter.status) {
+      return false;
+    }
+    if (historyFilter.week !== "all" && Number(norm.week) !== Number(historyFilter.week)) {
+      return false;
+    }
+    return true;
+  });
 
   const latestMetric = profile.bodyMetrics && profile.bodyMetrics[0];
   const firstMetric =
@@ -26,12 +67,17 @@ export function renderProgressView({ container, profile, onMutateProfile }) {
       ? (latestMetric.weightKg - firstMetric.weightKg).toFixed(1)
       : null;
   const waistDelta =
-    latestMetric && firstMetric && latestMetric.waistCm && firstMetric.waistCm && profile.bodyMetrics.length > 1
+    latestMetric &&
+    firstMetric &&
+    latestMetric.waistCm &&
+    firstMetric.waistCm &&
+    profile.bodyMetrics.length > 1
       ? (latestMetric.waistCm - firstMetric.waistCm).toFixed(1)
       : null;
 
   const skillHtml = SKILL_TREES.map((tree) => {
-    const unlockedId = (profile.unlockedSkillTiers && profile.unlockedSkillTiers[tree.id]) || tree.tiers[0].id;
+    const unlockedId =
+      (profile.unlockedSkillTiers && profile.unlockedSkillTiers[tree.id]) || tree.tiers[0].id;
     return `
       <div class="exercise-row">
         <h3 class="exercise-name">${escapeHtml(tree.name)}</h3>
@@ -49,40 +95,73 @@ export function renderProgressView({ container, profile, onMutateProfile }) {
     `;
   }).join("");
 
+  const totalCycleWeeks = Math.max(1, Number((profile.activeProgram && profile.activeProgram.cycleWeeks) || 4));
+  const weekFilterChips = [
+    `<button type="button" class="chip-btn ${historyFilter.week === "all" ? "selected" : ""}" data-action="filter-log-week" data-week="all">Mọi tuần</button>`,
+    ...Array.from({ length: totalCycleWeeks }, (_, idx) => {
+      const w = idx + 1;
+      const isDl = w === Number(profile.activeProgram && profile.activeProgram.deloadWeek);
+      return `<button type="button" class="chip-btn ${String(historyFilter.week) === String(w) ? "selected" : ""}" data-action="filter-log-week" data-week="${w}">Tuần ${w}${isDl ? " (DL)" : ""}</button>`;
+    })
+  ].join("");
+
+  const visibleLogs = filteredLogs.slice(0, historyLimit);
   const logsHtml =
-    profile.workoutLogs && profile.workoutLogs.length > 0
-      ? profile.workoutLogs
-          .slice(0, 15)
-          .map((log) => {
-            const dStr = new Date(log.date).toLocaleDateString("vi-VN", {
-              day: "2-digit",
-              month: "2-digit",
-              year: "numeric"
-            });
+    visibleLogs.length > 0
+      ? visibleLogs
+          .map((norm) => {
+            const dStr = norm.date
+              ? new Date(norm.date).toLocaleDateString("vi-VN", {
+                  day: "2-digit",
+                  month: "2-digit",
+                  year: "numeric"
+                })
+              : "—";
+            const isPass = norm.sessionStatus === "pass";
+            const canJump =
+              Boolean(onOpenWorkoutSlot) &&
+              profile.activeProgram &&
+              norm.programId === profile.activeProgram.id &&
+              norm.dayIndex >= 0;
+
             return `
               <div class="exercise-row">
                 <div class="exercise-top">
                   <div>
-                    <strong>${escapeHtml(log.dayName)}</strong>
+                    <strong>${escapeHtml(norm.dayName)}</strong>
                     <div style="font-size:12px;color:var(--text-secondary);">
-                      Ngày ${dStr} · Tuần ${log.week}${log.isDeload ? " (Deload)" : ""}
+                      Ngày ${dStr} · Chu kỳ ${norm.cycle} · Tuần ${norm.week}${norm.isDeload ? " (Deload)" : ""}
                     </div>
                   </div>
-                  <span class="badge badge-pass">${log.exercises.length} bài</span>
+                  <div class="row-actions" style="gap:6px;">
+                    <span class="badge ${isPass ? "badge-pass" : "badge-caution"}">
+                      ${isPass ? ICONS.check : ICONS.alert}
+                      <span>${isPass ? `Đạt chuẩn (${norm.passedCount}/${norm.totalCount})` : `Chưa đạt (${norm.passedCount}/${norm.totalCount} bài đạt)`}</span>
+                    </span>
+                    ${
+                      canJump
+                        ? `<button type="button" class="tool-pill" data-action="jump-to-log" data-cycle="${norm.cycle}" data-week="${norm.week}" data-day-idx="${norm.dayIndex}">Xem bảng tập</button>`
+                        : ""
+                    }
+                  </div>
                 </div>
-                <div style="font-size:13px;color:var(--text-secondary);">
-                  ${log.exercises
-                    .map(
-                      (e) =>
-                        `${escapeHtml(e.name)}: <strong>[${e.sets.join(", ")}]</strong>${e.weight > 0 ? ` @ ${e.weight}kg` : ""}`
-                    )
-                    .join(" · ")}
+                <div class="history-ex-list">
+                  ${norm.exercises.map(formatLogExerciseHtml).join("")}
                 </div>
               </div>
             `;
           })
-          .join("")
-      : `<div class="panel-body" style="color:var(--text-secondary);">Chưa có buổi tập nào được lưu.</div>`;
+          .join("") +
+        (filteredLogs.length > historyLimit
+          ? `<div class="panel-body" style="text-align:center;">
+              <button type="button" class="btn btn-sm" data-action="load-more-logs">Xem thêm (${filteredLogs.length - historyLimit} buổi còn lại)</button>
+            </div>`
+          : "")
+      : `<div class="panel-body" style="color:var(--text-secondary);">${
+          totalAllLogs === 0
+            ? "Chưa có buổi tập nào được lưu."
+            : "Không có buổi tập nào khớp bộ lọc đang chọn."
+        }</div>`;
 
   const metricsRowsHtml =
     profile.bodyMetrics && profile.bodyMetrics.length > 0
@@ -118,6 +197,47 @@ export function renderProgressView({ container, profile, onMutateProfile }) {
   ).join("");
 
   container.innerHTML = `
+    <div class="panel">
+      <div class="panel-header">
+        <h2 class="panel-title">Tổng Quan Chuyên Cần & Kết Quả Tập Luyện</h2>
+        <span class="badge badge-info">Chu kỳ ${overview.currentCycle}: ${overview.cycleDoneSlots}/${overview.cycleTargetSessions} buổi</span>
+      </div>
+      <div class="panel-body">
+        <div class="metrics-row">
+          <div class="metric-cell">
+            <div class="metric-label">Tổng buổi đã tập</div>
+            <div class="metric-val">${totalAllLogs}</div>
+          </div>
+          <div class="metric-cell">
+            <div class="metric-label">Buổi Đạt chuẩn</div>
+            <div class="metric-val" style="color:var(--state-pass-fg);">${totalAllPassed}</div>
+            ${totalAllLogs > 0 ? `<div style="font-size:12px;color:var(--text-secondary);">Tỷ lệ đạt: ${passRatePct}%</div>` : ""}
+          </div>
+          <div class="metric-cell">
+            <div class="metric-label">Buổi Chưa đạt đủ</div>
+            <div class="metric-val" style="color:${totalAllPartial > 0 ? "var(--state-caution-fg)" : "var(--text-primary)"};">${totalAllPartial}</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-header">
+        <h2 class="panel-title">Nhật Ký Buổi Tập (${filteredLogs.length}/${totalAllLogs})</h2>
+      </div>
+      <div class="panel-body history-filter-wrap">
+        <div class="history-filter-bar" role="group" aria-label="Lọc theo kết quả buổi tập">
+          <button type="button" class="chip-btn ${historyFilter.status === "all" ? "selected" : ""}" data-action="filter-log-status" data-status="all">Tất cả (${totalAllLogs})</button>
+          <button type="button" class="chip-btn ${historyFilter.status === "pass" ? "selected" : ""}" data-action="filter-log-status" data-status="pass">✓ Đạt chuẩn (${totalAllPassed})</button>
+          <button type="button" class="chip-btn ${historyFilter.status === "partial" ? "selected" : ""}" data-action="filter-log-status" data-status="partial">⚠ Chưa đạt (${totalAllPartial})</button>
+        </div>
+        <div class="history-filter-bar" role="group" aria-label="Lọc theo tuần">
+          ${weekFilterChips}
+        </div>
+      </div>
+      <div class="divider-list">${logsHtml}</div>
+    </div>
+
     <div class="panel">
       <div class="panel-header">
         <h2 class="panel-title">3 Ô Tích Thói Quen Phục Hồi (3 Giây — Hôm nay ${todayKey})</h2>
@@ -158,7 +278,7 @@ export function renderProgressView({ container, profile, onMutateProfile }) {
           </div>
           <div class="metric-cell">
             <div class="metric-label">Tổng buổi đã hoàn tất</div>
-            <div class="metric-val">${(profile.workoutLogs || []).length}</div>
+            <div class="metric-val">${totalAllLogs}</div>
           </div>
         </div>
 
@@ -188,13 +308,6 @@ export function renderProgressView({ container, profile, onMutateProfile }) {
 
     <div class="panel">
       <div class="panel-header">
-        <h2 class="panel-title">Nhật Ký Buổi Tập Gần Nhất</h2>
-      </div>
-      <div class="divider-list">${logsHtml}</div>
-    </div>
-
-    <div class="panel">
-      <div class="panel-header">
         <h2 class="panel-title">Sổ Tay Tra Cứu Nhanh Bảo Vệ Khớp (QRH)</h2>
       </div>
       <div style="overflow-x:auto;">
@@ -212,12 +325,43 @@ export function renderProgressView({ container, profile, onMutateProfile }) {
     </div>
   `;
 
-  container.addEventListener("click", (e) => {
+  container.onclick = (e) => {
     const btn = e.target.closest("[data-action]");
     if (!btn) {
       return;
     }
     const action = btn.dataset.action;
+
+    if (action === "filter-log-status") {
+      historyFilter.status = btn.dataset.status || "all";
+      historyLimit = 30;
+      renderProgressView({ container, profile, onMutateProfile, onOpenWorkoutSlot });
+      return;
+    }
+
+    if (action === "filter-log-week") {
+      historyFilter.week = btn.dataset.week || "all";
+      historyLimit = 30;
+      renderProgressView({ container, profile, onMutateProfile, onOpenWorkoutSlot });
+      return;
+    }
+
+    if (action === "load-more-logs") {
+      historyLimit += 30;
+      renderProgressView({ container, profile, onMutateProfile, onOpenWorkoutSlot });
+      return;
+    }
+
+    if (action === "jump-to-log") {
+      if (onOpenWorkoutSlot) {
+        onOpenWorkoutSlot({
+          cycle: Number(btn.dataset.cycle || 1),
+          week: Number(btn.dataset.week || 1),
+          dayIndex: Number(btn.dataset.dayIdx || 0)
+        });
+      }
+      return;
+    }
 
     if (action === "toggle-habit") {
       const field = btn.dataset.field;
@@ -241,7 +385,9 @@ export function renderProgressView({ container, profile, onMutateProfile }) {
       const waistRaw = container.querySelector("#inp-body-waist").value;
       const waistVal = waistRaw ? Number(waistRaw) : null;
       if (!wVal || Number.isNaN(wVal) || wVal < 30 || wVal > 160) {
-        window.alert("[Ghi Chỉ Số Cơ Thể] -> [Cân nặng chưa nhập hoặc nằm ngoài 30-160kg] -> [Nhập cân nặng hợp lệ, ví dụ 69.5]");
+        window.alert(
+          "[Ghi Chỉ Số Cơ Thể] -> [Cân nặng chưa nhập hoặc nằm ngoài 30-160kg] -> [Nhập cân nặng hợp lệ, ví dụ 69.5]"
+        );
         return;
       }
       onMutateProfile((p) => {
@@ -267,5 +413,5 @@ export function renderProgressView({ container, profile, onMutateProfile }) {
         p.unlockedSkillTiers[treeId] = tierId;
       }, true);
     }
-  });
+  };
 }

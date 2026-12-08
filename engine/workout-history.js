@@ -1,0 +1,466 @@
+import { getEffectivePrescription } from "./progression.js";
+
+function cloneData(obj) {
+  return JSON.parse(JSON.stringify(obj));
+}
+
+export function getCurrentCycle(profile) {
+  return Math.max(1, Number((profile && profile.currentCycle) || 1));
+}
+
+export function buildSlotKey(programId, cycle, week, dayId) {
+  return `${programId}::c${Math.max(1, Number(cycle || 1))}::w${Math.max(1, Number(week || 1))}::${dayId}`;
+}
+
+export function getDayShortCode(day, idx) {
+  const name = String((day && day.name) || "").trim();
+  const thuMatch = name.match(/^Thứ\s*([2-7])/i);
+  if (thuMatch) {
+    return `T${thuMatch[1]}`;
+  }
+  if (/^(Chủ\s*nhật|CN\b)/i.test(name)) {
+    return "CN";
+  }
+  const buoiMatch = name.match(/^Buổi\s*(\d+)/i);
+  if (buoiMatch) {
+    return `B${buoiMatch[1]}`;
+  }
+  return `B${idx + 1}`;
+}
+
+export function hasDraftActivity(draft) {
+  if (!draft) {
+    return false;
+  }
+  if (draft.isRetake) {
+    return true;
+  }
+  const exProg = draft.exerciseProgress || {};
+  for (const arr of Object.values(exProg)) {
+    if (Array.isArray(arr) && arr.some((v) => v !== null && v !== undefined)) {
+      return true;
+    }
+  }
+  const boProg = draft.backOffProgress || {};
+  for (const v of Object.values(boProg)) {
+    if (v !== null && v !== undefined) {
+      return true;
+    }
+  }
+  if (Array.isArray(draft.selectedJointIssueIds) && draft.selectedJointIssueIds.length > 0) {
+    return true;
+  }
+  return false;
+}
+
+export function serializeSessionDraft(draft) {
+  return {
+    programId: draft.programId,
+    cycle: Math.max(1, Number(draft.cycle || 1)),
+    week: Math.max(1, Number(draft.week || 1)),
+    dayIndex: Math.max(0, Number(draft.dayIndex || 0)),
+    dayId: draft.dayId,
+    startedAt: draft.startedAt || new Date().toISOString(),
+    warmupOpen: Boolean(draft.warmupOpen),
+    isRetake: Boolean(draft.isRetake),
+    exerciseProgress: cloneData(draft.exerciseProgress || {}),
+    backOffProgress: cloneData(draft.backOffProgress || {}),
+    rirSelections: cloneData(draft.rirSelections || {}),
+    selectedJointIssueIds: [...(draft.selectedJointIssueIds || [])],
+    activeCircuitPointer: cloneData(draft.activeCircuitPointer || { round: 0, exIdx: 0 }),
+    updatedAt: new Date().toISOString()
+  };
+}
+
+export function evaluateLoggedExercise({
+  exercise,
+  prescBefore,
+  normalizedArr,
+  boRaw,
+  loggedRir,
+  isDeload
+}) {
+  const targetVal =
+    exercise.trackingType === "timed_hold"
+      ? Number(prescBefore.workSec || 0)
+      : exercise.trackingType === "interval"
+      ? 1
+      : Number(prescBefore.reps || 1);
+
+  const arr = Array.isArray(normalizedArr) ? normalizedArr : [];
+  const anyMainAttempted = arr.some((v) => Number(v) > 0);
+  const hasBackOff = Boolean(prescBefore.backOff);
+  const boNum = boRaw !== null && boRaw !== undefined ? Number(boRaw) : 0;
+  const boDone = !hasBackOff || boNum > 0;
+  const anyAttempted = anyMainAttempted || (hasBackOff && boNum > 0);
+
+  if (!anyAttempted) {
+    return { status: "skipped", targetVal, failReason: "Bỏ qua" };
+  }
+
+  const hitAllMain =
+    arr.length >= Number(prescBefore.sets || 1) &&
+    arr.every((v) => Number(v) >= targetVal);
+
+  const needsRir =
+    !isDeload &&
+    exercise.trackingType !== "interval" &&
+    exercise.trackingType !== "emom";
+  const targetRir = Number(exercise.targetRir ?? 0);
+  const actualRir =
+    loggedRir === null || loggedRir === undefined ? targetRir : Number(loggedRir);
+  const cleanRir = !needsRir || actualRir >= targetRir;
+
+  if (hitAllMain && cleanRir && boDone) {
+    return { status: "pass", targetVal, failReason: "" };
+  }
+
+  let failReason = "";
+  if (!hitAllMain) {
+    if (exercise.trackingType === "timed_hold") {
+      failReason = "Chưa đủ giây mục tiêu";
+    } else if (exercise.trackingType === "interval") {
+      failReason = "Chưa đủ số vòng";
+    } else {
+      failReason = "Chưa đủ reps mục tiêu";
+    }
+  } else if (!cleanRir) {
+    failReason = `RIR ${actualRir} thấp hơn chuẩn RIR ${targetRir}`;
+  } else {
+    failReason = "Thiếu hiệp Back-off xả cơ";
+  }
+
+  return { status: "partial", targetVal, failReason };
+}
+
+function parseNumericSetValue(val) {
+  if (typeof val === "number") {
+    return Number.isNaN(val) ? 0 : val;
+  }
+  const m = String(val ?? "").match(/^\s*(\d+(?:\.\d+)?)/);
+  return m ? Number(m[1]) : 0;
+}
+
+function isBackOffSetEntry(val) {
+  return typeof val === "string" && val.includes("xả");
+}
+
+export function normalizeWorkoutLog(log, activeProgram) {
+  const safeLog = log || {};
+  const cycle = Math.max(1, Number(safeLog.cycle || 1));
+  const week = Math.max(1, Number(safeLog.week || 1));
+  const programId =
+    safeLog.programId ||
+    (activeProgram && (!safeLog.programName || safeLog.programName === activeProgram.name)
+      ? activeProgram.id
+      : "other");
+
+  let dayId = safeLog.dayId || null;
+  let dayIndex = typeof safeLog.dayIndex === "number" ? safeLog.dayIndex : -1;
+
+  if (activeProgram && Array.isArray(activeProgram.days)) {
+    if (dayId) {
+      const idx = activeProgram.days.findIndex((d) => d.id === dayId);
+      if (idx >= 0) {
+        dayIndex = idx;
+      }
+    }
+    if (dayIndex < 0 && safeLog.dayName) {
+      const exactIdx = activeProgram.days.findIndex((d) => d.name === safeLog.dayName);
+      if (exactIdx >= 0) {
+        dayIndex = exactIdx;
+        dayId = activeProgram.days[exactIdx].id;
+      } else {
+        const prefix = String(safeLog.dayName).split(":")[0].trim().toLowerCase();
+        const prefIdx = activeProgram.days.findIndex(
+          (d) => String(d.name || "").split(":")[0].trim().toLowerCase() === prefix
+        );
+        if (prefIdx >= 0) {
+          dayIndex = prefIdx;
+          dayId = activeProgram.days[prefIdx].id;
+        }
+      }
+    } else if (!dayId && dayIndex >= 0 && activeProgram.days[dayIndex]) {
+      dayId = activeProgram.days[dayIndex].id;
+    }
+  }
+
+  const rawExercises = Array.isArray(safeLog.exercises) ? safeLog.exercises : [];
+  const normExercises = rawExercises.map((e) => {
+    const setsArr = Array.isArray(e.sets) ? e.sets : [];
+    const mainNums = setsArr
+      .filter((s) => !isBackOffSetEntry(s))
+      .map(parseNumericSetValue);
+    const boEntry = setsArr.find(isBackOffSetEntry);
+    const boNum = boEntry ? parseNumericSetValue(boEntry) : null;
+
+    let status = e.status;
+    let failReason = e.failReason || "";
+    if (status !== "pass" && status !== "partial" && status !== "skipped") {
+      if (mainNums.length === 0 || mainNums.every((n) => n <= 0)) {
+        status = "skipped";
+        failReason = "Bỏ qua";
+      } else if (mainNums.every((n) => n > 0)) {
+        status = "pass";
+        failReason = "";
+      } else {
+        status = "partial";
+        failReason = "Chưa đủ hiệp";
+      }
+    }
+
+    return {
+      exerciseId: e.exerciseId || null,
+      name: e.name || "",
+      weight: Number(e.weight || 0),
+      sets: setsArr,
+      mainNums,
+      backOffReps: boNum,
+      rir: e.rir,
+      targetRir: e.targetRir,
+      status,
+      failReason
+    };
+  });
+
+  const totalCount = Number(safeLog.totalCount || normExercises.length || 0);
+  const passedCount =
+    safeLog.passedCount !== undefined && safeLog.passedCount !== null
+      ? Number(safeLog.passedCount)
+      : normExercises.filter((e) => e.status === "pass").length;
+
+  const sessionStatus =
+    safeLog.sessionStatus === "pass" || safeLog.sessionStatus === "partial"
+      ? safeLog.sessionStatus
+      : totalCount > 0 && passedCount === totalCount
+      ? "pass"
+      : "partial";
+
+  return {
+    raw: safeLog,
+    id: safeLog.id || `log_legacy_${cycle}_${week}_${dayId || "unknown"}`,
+    date: safeLog.date || "",
+    cycle,
+    week,
+    isDeload: Boolean(safeLog.isDeload),
+    programId,
+    programName: safeLog.programName || "",
+    dayId,
+    dayIndex,
+    dayName: safeLog.dayName || "",
+    totalCount,
+    passedCount,
+    sessionStatus,
+    jointIssues: Array.isArray(safeLog.jointIssues) ? safeLog.jointIssues : [],
+    exercises: normExercises
+  };
+}
+
+export function findLatestLogForSlot(profile, programId, cycle, week, dayId) {
+  const logs = (profile && profile.workoutLogs) || [];
+  const activeProgram = profile && profile.activeProgram;
+  const targetCycle = Math.max(1, Number(cycle || 1));
+  const targetWeek = Math.max(1, Number(week || 1));
+  for (const log of logs) {
+    const norm = normalizeWorkoutLog(log, activeProgram);
+    if (
+      norm.programId === programId &&
+      norm.cycle === targetCycle &&
+      norm.week === targetWeek &&
+      norm.dayId === dayId
+    ) {
+      return norm;
+    }
+  }
+  return null;
+}
+
+export function reconstructReviewDraftFromLog(profile, day, dayIndex, week, cycle, normLog) {
+  const program = profile.activeProgram;
+  const exerciseProgress = {};
+  const backOffProgress = {};
+  const rirSelections = {};
+  const snap = normLog && normLog.raw && normLog.raw.snapshot;
+
+  for (const ex of day.exercises) {
+    const presc = getEffectivePrescription(
+      program,
+      day,
+      ex,
+      profile.exerciseStates && profile.exerciseStates[ex.id],
+      week,
+      profile.equipmentProfile
+    );
+    const loggedEx = (normLog.exercises || []).find(
+      (item) => (item.exerciseId && item.exerciseId === ex.id) || item.name === ex.name
+    );
+
+    if (snap && snap.exerciseProgress && Array.isArray(snap.exerciseProgress[ex.id])) {
+      exerciseProgress[ex.id] = [...snap.exerciseProgress[ex.id]];
+    } else if (loggedEx && loggedEx.mainNums.length > 0) {
+      const padded = Array.from({ length: Math.max(presc.sets, loggedEx.mainNums.length) }, (_, idx) =>
+        idx < loggedEx.mainNums.length ? loggedEx.mainNums[idx] : 0
+      );
+      exerciseProgress[ex.id] = padded;
+    } else {
+      exerciseProgress[ex.id] = Array(presc.sets).fill(0);
+    }
+
+    if (presc.backOff) {
+      if (snap && snap.backOffProgress && snap.backOffProgress[ex.id] !== undefined) {
+        backOffProgress[ex.id] = snap.backOffProgress[ex.id];
+      } else if (loggedEx && loggedEx.backOffReps !== null) {
+        backOffProgress[ex.id] = loggedEx.backOffReps;
+      } else {
+        backOffProgress[ex.id] = 0;
+      }
+    }
+
+    if (snap && snap.rirSelections && snap.rirSelections[ex.id] !== undefined) {
+      rirSelections[ex.id] = snap.rirSelections[ex.id];
+    } else if (loggedEx && loggedEx.rir !== undefined && loggedEx.rir !== null) {
+      rirSelections[ex.id] = Number(loggedEx.rir);
+    } else {
+      rirSelections[ex.id] = ex.targetRir ?? 1;
+    }
+  }
+
+  return {
+    programId: program.id,
+    cycle: Math.max(1, Number(cycle || 1)),
+    week: Math.max(1, Number(week || 1)),
+    dayIndex,
+    dayId: day.id,
+    startedAt: normLog.date || new Date().toISOString(),
+    warmupOpen: false,
+    isReviewMode: true,
+    isRetake: false,
+    reviewLog: normLog,
+    exerciseProgress,
+    backOffProgress,
+    rirSelections,
+    selectedJointIssueIds: [
+      ...((snap && snap.selectedJointIssueIds) || normLog.jointIssues || [])
+    ],
+    activeTempoExerciseId: null,
+    tempoStatusText: "",
+    activeCircuitPointer: { round: 0, exIdx: 0 },
+    lastReport: null
+  };
+}
+
+export function computeTrainingOverview(profile) {
+  const program = profile.activeProgram;
+  const rawLogs = (profile && profile.workoutLogs) || [];
+  const allNormalizedLogs = rawLogs.map((l) => normalizeWorkoutLog(l, program));
+  const programLogs = allNormalizedLogs.filter((l) => l.programId === program.id);
+
+  const totalLogged = programLogs.length;
+  const totalPassed = programLogs.filter((l) => l.sessionStatus === "pass").length;
+  const totalPartial = totalLogged - totalPassed;
+
+  const currentCycle = getCurrentCycle(profile);
+  const maxLogCycle = programLogs.reduce((mx, l) => Math.max(mx, l.cycle), 1);
+  const maxCycle = Math.max(currentCycle, maxLogCycle, 1);
+
+  const totalWeeks = Math.max(1, Number(program.cycleWeeks || 1));
+  const days = Array.isArray(program.days) ? program.days : [];
+  const daysPerWeek = days.length;
+  const cycleTargetSessions = totalWeeks * daysPerWeek;
+
+  // Build fastest lookup for latest log per (week, dayId) in currentCycle
+  const slotLogMap = new Map();
+  for (const norm of programLogs) {
+    if (norm.cycle !== currentCycle || !norm.dayId) {
+      continue;
+    }
+    const key = `${norm.week}::${norm.dayId}`;
+    if (!slotLogMap.has(key)) {
+      slotLogMap.set(key, norm);
+    }
+  }
+
+  const weeksSummary = [];
+  let cycleDoneSlots = 0;
+  let cyclePassedSlots = 0;
+  let cyclePartialSlots = 0;
+
+  for (let w = 1; w <= totalWeeks; w += 1) {
+    const isDeload =
+      program.deloadStrategy === "keep_weight_cut_volume" &&
+      Number(program.deloadWeek) > 0 &&
+      w === Number(program.deloadWeek);
+
+    let doneDays = 0;
+    let passedDays = 0;
+    let partialDays = 0;
+    let draftDays = 0;
+    const daySlots = [];
+
+    for (let dayIdx = 0; dayIdx < daysPerWeek; dayIdx += 1) {
+      const day = days[dayIdx];
+      const slotKey = buildSlotKey(program.id, currentCycle, w, day.id);
+      const savedDraft = profile.sessionDrafts && profile.sessionDrafts[slotKey];
+      const latestLog = slotLogMap.get(`${w}::${day.id}`) || null;
+
+      if (latestLog) {
+        doneDays += 1;
+        if (latestLog.sessionStatus === "pass") {
+          passedDays += 1;
+        } else {
+          partialDays += 1;
+        }
+      }
+
+      let state = "pending";
+      if (savedDraft && hasDraftActivity(savedDraft)) {
+        state = "draft";
+        draftDays += 1;
+      } else if (latestLog) {
+        state = latestLog.sessionStatus;
+      }
+
+      daySlots.push({
+        dayIndex: dayIdx,
+        dayId: day.id,
+        shortCode: getDayShortCode(day, dayIdx),
+        name: day.name,
+        state,
+        latestLog
+      });
+    }
+
+    cycleDoneSlots += doneDays;
+    cyclePassedSlots += passedDays;
+    cyclePartialSlots += partialDays;
+
+    weeksSummary.push({
+      week: w,
+      isDeload,
+      totalDays: daysPerWeek,
+      doneDays,
+      passedDays,
+      partialDays,
+      draftDays,
+      daySlots
+    });
+  }
+
+  return {
+    allLogsCount: rawLogs.length,
+    totalLogged,
+    totalPassed,
+    totalPartial,
+    currentCycle,
+    maxCycle,
+    totalWeeks,
+    daysPerWeek,
+    cycleTargetSessions,
+    cycleDoneSlots,
+    cyclePassedSlots,
+    cyclePartialSlots,
+    weeksSummary,
+    programLogs,
+    allNormalizedLogs
+  };
+}
