@@ -1,7 +1,7 @@
 export const PROGRAM_TEMPLATES = [
   {
     id: "recomp_v8_male_39",
-    templateVersion: 18,
+    templateVersion: 19,
     name: "Recomp & Ring Skills V8 (Nam 39+ — Bản chuẩn cá nhân)",
     audience: "Nam 39 tuổi | 170cm - 70kg | Giáo viên | Tăng cơ giảm mỡ, Ring Skills & Bảo vệ cột sống",
     cycleWeeks: 4,
@@ -383,7 +383,7 @@ export const PROGRAM_TEMPLATES = [
             stepKg: 0,
             maxSafeWeight: 0,
             restSec: 90,
-            tempo: "2-1-3-0",
+            tempo: "3-0-2-1",
             targetRir: 0,
             confirmNeeded: 2,
             jointTags: [],

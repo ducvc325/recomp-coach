@@ -123,6 +123,16 @@ export function upgradeProfileBuiltInTemplate(profile) {
     }
   }
 
+  if (tpl.id === "recomp_v8_male_39" && curVer < 19) {
+    const d3 = profile.activeProgram.days.find((d) => d.id === "v8_d3");
+    const hkr = d3 && Array.isArray(d3.exercises)
+      ? d3.exercises.find((e) => e.id === "v8_hkr")
+      : null;
+    if (hkr && hkr.tempo === "2-1-3-0") {
+      hkr.tempo = "3-0-2-1";
+    }
+  }
+
   for (let dayIdx = 0; dayIdx < tpl.days.length; dayIdx += 1) {
     const tplDay = tpl.days[dayIdx];
     let targetDay = profile.activeProgram.days.find((d) => d.id === tplDay.id);
