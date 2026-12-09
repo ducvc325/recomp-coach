@@ -11,6 +11,7 @@ import {
 } from "../engine/audio-timers.js";
 import { computeLoadingHint } from "../engine/plates.js";
 import {
+  createInitialExerciseState,
   evaluateExerciseProgression,
   getEffectivePrescription,
   isDeloadWeekActive
@@ -46,6 +47,28 @@ function formatRestCompact(sec) {
     return `${m}:${s}`;
   }
   return `${n}s`;
+}
+
+function parseRestInputSeconds(rawInput) {
+  const trimmed = String(rawInput ?? "").trim();
+  if (!trimmed) {
+    return null;
+  }
+  const mmSs = trimmed.match(/^(\d+)\s*:\s*(\d{1,2})$/);
+  if (mmSs) {
+    const mins = Number(mmSs[1]);
+    const secs = Number(mmSs[2]);
+    if (secs >= 60) {
+      return null;
+    }
+    const total = mins * 60 + secs;
+    return total >= 0 && total <= 900 ? total : null;
+  }
+  const num = Number(trimmed);
+  if (Number.isNaN(num) || !Number.isFinite(num) || num < 0 || num > 900) {
+    return null;
+  }
+  return Math.round(num);
 }
 
 function formatDateTimeShort(isoStr) {
@@ -490,7 +513,7 @@ export function renderWorkoutView({
         ex.trackingType === "timed_hold"
           ? `${presc.workSec}s`
           : ex.trackingType === "interval"
-          ? `${ex.workSec}s/${ex.restSec}s`
+          ? `${ex.workSec}s/${presc.restSec}s`
           : `${presc.reps}`;
 
       const restSpec = isCircuit
@@ -502,6 +525,15 @@ export function renderWorkoutView({
         : `Nghỉ ${formatRestCompact(presc.restSec)}`;
 
       const reviewDisAttr = isReviewMode ? "disabled" : "";
+      const canEditRest = isCircuit
+        ? exIdx === day.exercises.length - 1
+        : ex.trackingType !== "emom";
+      const restSpecHtml = canEditRest
+        ? `<button type="button" class="weight-pill bodyweight" data-action="quick-adjust-rest" data-ex-id="${ex.id}" ${reviewDisAttr} title="${isReviewMode ? "Thời gian nghỉ" : "Chạm để sửa nhanh thời gian nghỉ"}">
+            <span>${restSpec}</span>
+            ${isReviewMode ? "" : ICONS.edit}
+          </button>`
+        : `<span>${restSpec}</span>`;
       const weightPillHtml =
         displayWeight > 0
           ? `<button type="button" class="weight-pill" data-action="quick-adjust-weight" data-ex-id="${ex.id}" ${reviewDisAttr} title="${isReviewMode ? "Mức tạ đã lưu" : "Chạm để sửa mức tạ"}">
@@ -668,7 +700,7 @@ export function renderWorkoutView({
               <span class="spec-dot">·</span>
               <span>${setRepSpecText}</span>
               <span class="spec-dot">·</span>
-              <span>${restSpec}</span>
+              ${restSpecHtml}
               ${tempoInlineHtml}
             </div>
           </div>
@@ -1326,6 +1358,63 @@ export function renderWorkoutView({
           p.exerciseStates[exId] = { weight: parsed, reps: ex.reps || 1 };
         } else {
           p.exerciseStates[exId].weight = parsed;
+        }
+      }, false);
+      return;
+    }
+
+    if (action === "quick-adjust-rest") {
+      const exId = btn.dataset.exId;
+      const exIdx = day.exercises.findIndex((item) => item.id === exId);
+      const ex = day.exercises[exIdx];
+      if (!ex) {
+        return;
+      }
+      const presc = getEffectivePrescription(
+        program,
+        day,
+        ex,
+        profile.exerciseStates[ex.id],
+        currentWeek,
+        profile.equipmentProfile
+      );
+      const input = window.prompt(
+        `Nhập thời gian nghỉ cho "${ex.name}" (số giây như 60, 90, 120 hoặc phút:giây như 1:30):`,
+        String(presc.restSec ?? ex.restSec ?? 60)
+      );
+      if (input === null) {
+        return;
+      }
+      const parsedSec = parseRestInputSeconds(input);
+      if (parsedSec === null) {
+        window.alert(
+          "[Nhập thời gian nghỉ] -> [Giá trị không hợp lệ] -> [Nhập số giây từ 0 đến 900 (ví dụ 60, 90, 120) hoặc phút:giây (ví dụ 1:30)]"
+        );
+        return;
+      }
+      onMutateProfile((p) => {
+        const pDay = p.activeProgram.days[dayIndex];
+        const pEx = pDay && pDay.exercises.find((item) => item.id === exId);
+        if (isCircuit && pDay) {
+          const safeCircuitRest = Math.max(15, parsedSec);
+          pDay.circuitRestSec = safeCircuitRest;
+          if (pEx) {
+            pEx.restSec = safeCircuitRest;
+          }
+          for (const cEx of pDay.exercises) {
+            if (!p.exerciseStates[cEx.id]) {
+              p.exerciseStates[cEx.id] = createInitialExerciseState(cEx);
+            }
+            p.exerciseStates[cEx.id].restSec = safeCircuitRest;
+          }
+        } else {
+          if (pEx) {
+            pEx.restSec = parsedSec;
+          }
+          if (!p.exerciseStates[exId]) {
+            p.exerciseStates[exId] = createInitialExerciseState(pEx || ex);
+          }
+          p.exerciseStates[exId].restSec = parsedSec;
         }
       }, false);
       return;
