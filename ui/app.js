@@ -1,6 +1,7 @@
 import {
   configureAudioPreferences,
   isAnyTimerRunning,
+  onTempoPacemakerStopped,
   resumePersistedRestTimer,
   startTempoPacemaker,
   stopActiveTimer,
@@ -246,6 +247,10 @@ function toggleGlobalTempo({ exId, exName, tempoStr }) {
     stopGlobalTempo();
     return;
   }
+  stopActiveTimer();
+  activeCountdownVisible = false;
+  activeRestController = null;
+  activeTimerTracker = { label: "", maxSec: 1 };
   stopTempoPacemaker();
   activeTempoState = {
     exId,
@@ -599,6 +604,14 @@ function initApp() {
     });
     navigator.serviceWorker.register("./sw.js", { updateViaCache: "none" }).catch(() => {});
   }
+
+  onTempoPacemakerStopped(() => {
+    activeTempoState = null;
+    if (sessionDraft) {
+      sessionDraft.activeTempoExerciseId = null;
+      sessionDraft.tempoStatusText = "";
+    }
+  });
 
   renderActiveTab();
   resumePersistedRestTimer(showTimerDock, clearTimerDock);

@@ -7,6 +7,11 @@ let activeIntervalId = null;
 let tempoIntervalId = null;
 let activeVisibilitySyncFn = null;
 let activeSequenceExerciseId = null;
+let tempoStoppedCallback = null;
+
+export function onTempoPacemakerStopped(fn) {
+  tempoStoppedCallback = typeof fn === "function" ? fn : null;
+}
 
 export function isAnyTimerRunning() {
   return Boolean(activeIntervalId || tempoIntervalId);
@@ -160,7 +165,7 @@ function scheduleNote(ctx, freqHz, startOffsetSec, durationSec, waveType = "tria
 
 export function playTone(freqHz = 660, durationMs = 130, waveType = "triangle", gainVal = 0.3) {
   const ctx = ensureAudioContextReady();
-  if (!ctx) {
+  if (!ctx || ctx.state !== "running") {
     return;
   }
   scheduleNote(ctx, freqHz, 0, durationMs / 1000, waveType, gainVal);
@@ -260,9 +265,13 @@ export function stopActiveTimer() {
 }
 
 export function stopTempoPacemaker() {
+  const wasRunning = Boolean(tempoIntervalId);
   if (tempoIntervalId) {
     clearInterval(tempoIntervalId);
     tempoIntervalId = null;
+  }
+  if (wasRunning && tempoStoppedCallback) {
+    tempoStoppedCallback();
   }
 }
 
@@ -330,6 +339,7 @@ export function startRestCountdown(
   resumedTotalSec = null
 ) {
   stopActiveTimer();
+  stopTempoPacemaker();
   if (!resumedEndsAt) {
     unlockAudioAndWakeLock();
   }
@@ -451,6 +461,7 @@ export function startAutoSequenceTimer({
   onAllComplete
 }) {
   stopActiveTimer();
+  stopTempoPacemaker();
   unlockAudioAndWakeLock();
   activeSequenceExerciseId = exerciseId;
 
