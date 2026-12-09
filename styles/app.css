@@ -1049,6 +1049,17 @@ textarea:focus,
   color: var(--text-secondary);
 }
 
+.weight-pill.tempo-inline-btn {
+  border-color: var(--state-info-border);
+  color: var(--state-info-fg);
+}
+
+.weight-pill.tempo-inline-btn.active {
+  background-color: var(--action-primary);
+  border-color: var(--action-primary);
+  color: var(--action-primary-fg);
+}
+
 .timer-dock {
   position: fixed;
   bottom: calc(66px + env(safe-area-inset-bottom, 0px));
@@ -1063,10 +1074,16 @@ textarea:focus,
   padding: 10px 14px;
   overflow: hidden;
   display: flex;
+  flex-direction: column;
+  gap: 4px;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.38);
+}
+
+.timer-dock-main {
+  display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: var(--space-3);
-  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.38);
+  gap: var(--space-2);
 }
 
 .timer-progress-track {

@@ -1,9 +1,10 @@
 import { JOINT_QRH_CATALOG } from "../data/qrh-joints.js";
 import {
+  computeRepWorkSeconds,
+  getActiveSequenceExerciseId,
   parseTempoSpec,
   startAutoSequenceTimer,
   startRestCountdown,
-  startTempoPacemaker,
   stopActiveTimer,
   stopTempoPacemaker,
   unlockAudioAndWakeLock
@@ -255,7 +256,8 @@ export function renderWorkoutView({
   onClearTimerDock,
   onToggleGlobalTempo,
   onStopGlobalTempo,
-  onRecordAutoTimerRound
+  onRecordAutoTimerRound,
+  onRecordAutoTimerBackOff
 }) {
   const program = profile.activeProgram;
   const dayIndex = Math.min(profile.currentDayIndex || 0, program.days.length - 1);
@@ -556,7 +558,7 @@ export function renderWorkoutView({
           } else if (ex.trackingType === "emom") {
             captionLabel = `Phút ${setIdx + 1}`;
           } else if (ex.unilateral) {
-            captionLabel = `H${setIdx + 1} · T/P`;
+            captionLabel = displayWeight > 0 ? `${displayWeight}kg · T/P` : `H${setIdx + 1} · T/P`;
           } else if (displayWeight > 0) {
             captionLabel = `${displayWeight}kg`;
           }
@@ -596,21 +598,18 @@ export function renderWorkoutView({
         ? ` + 1×${presc.backOff.reps}${presc.backOff.isAmrap ? "+" : ""} xả ${presc.backOff.weight}kg`
         : "";
 
-      const autoTimerBtn =
-        ex.trackingType === "emom" ||
-        ex.trackingType === "interval" ||
-        ex.trackingType === "timed_hold"
-          ? `<button type="button" class="tool-pill primary" data-action="run-auto-timer" data-ex-id="${ex.id}">
-              ${ICONS.play}
-              <span>${ex.unilateral ? "Đếm 2 bên" : "Đếm giờ"}</span>
-            </button>`
-          : "";
+      const isAutoRunningThisEx = getActiveSequenceExerciseId() === ex.id;
+      const autoTimerBtn = `<button type="button" class="tool-pill ${isAutoRunningThisEx ? "caution" : "primary"}" data-action="run-auto-timer" data-ex-id="${ex.id}" title="Tự động đếm giờ thực hiện, chuyển bên và nghỉ giữa các hiệp">
+          ${isAutoRunningThisEx ? ICONS.stop : ICONS.play}
+          <span>${isAutoRunningThisEx ? "Dừng đếm" : ex.unilateral ? "Đếm 2 bên" : "Đếm giờ"}</span>
+        </button>`;
 
-      const tempoBtn = hasTempo
-        ? `<button type="button" class="tool-pill tempo-pill ${isTempoPlaying ? "active" : ""}" data-action="toggle-tempo" data-ex-id="${ex.id}" data-tempo="${escapeHtml(ex.tempo)}" title="Bật/tắt tiếng đếm nhịp Tempo">
-            ${isTempoPlaying ? ICONS.stop : ICONS.volume}
-            <span class="tempo-btn-label">${escapeHtml(isTempoPlaying && sessionDraft.tempoStatusText ? sessionDraft.tempoStatusText : `Nhịp ${ex.tempo}`)}</span>
-          </button>`
+      const tempoInlineHtml = hasTempo
+        ? `<span class="spec-dot">·</span>
+           <button type="button" class="weight-pill bodyweight tempo-inline-btn ${isTempoPlaying ? "active" : ""}" data-action="toggle-tempo" data-ex-id="${ex.id}" data-tempo="${escapeHtml(ex.tempo)}" title="Chỉ bật tiếng gõ nhịp Tempo tự do">
+             ${isTempoPlaying ? ICONS.stop : ICONS.volume}
+             <span class="tempo-btn-label">${escapeHtml(isTempoPlaying && sessionDraft.tempoStatusText ? sessionDraft.tempoStatusText : `Nhịp ${ex.tempo}`)}</span>
+           </button>`
         : "";
 
       const exVerdictBadgeHtml =
@@ -670,11 +669,11 @@ export function renderWorkoutView({
               <span>${setRepSpecText}</span>
               <span class="spec-dot">·</span>
               <span>${restSpec}</span>
+              ${tempoInlineHtml}
             </div>
           </div>
           <div class="ex-quick-tools">
             ${autoTimerBtn}
-            ${tempoBtn}
           </div>
         </div>
         ${loadingHint ? `<div class="plate-hint">${escapeHtml(loadingHint)}</div>` : ""}
@@ -1081,6 +1080,15 @@ export function renderWorkoutView({
 
     if (action === "run-auto-timer") {
       const exId = btn.dataset.exId;
+      if (getActiveSequenceExerciseId() === exId) {
+        stopActiveTimer();
+        onClearTimerDock();
+        onUpdateDraft(sessionDraft);
+        return;
+      }
+      if (onStopGlobalTempo) {
+        onStopGlobalTempo();
+      }
       const exIdx = day.exercises.findIndex((item) => item.id === exId);
       const ex = day.exercises[exIdx];
       let workingDraft = sessionDraft;
@@ -1089,7 +1097,6 @@ export function renderWorkoutView({
         onUpdateDraft(workingDraft);
       } else if (!workingDraft.firstActionAt) {
         workingDraft.firstActionAt = new Date().toISOString();
-        onUpdateDraft(workingDraft);
       }
       const presc = getEffectivePrescription(
         program,
@@ -1099,13 +1106,49 @@ export function renderWorkoutView({
         currentWeek,
         profile.equipmentProfile
       );
+
+      const curProgress = workingDraft.exerciseProgress[ex.id] || [];
+      const firstPending = curProgress.findIndex((v) => v === null);
+      const startRoundIdx = firstPending >= 0 ? firstPending : 0;
+      const roundsToRun = isCircuit ? 1 : Math.max(1, presc.sets - startRoundIdx);
+
+      const isRepExercise =
+        ex.trackingType !== "timed_hold" &&
+        ex.trackingType !== "interval" &&
+        ex.trackingType !== "emom";
+
       const workSec =
-        ex.trackingType === "timed_hold" ? presc.workSec : Number(ex.workSec || 40);
+        ex.trackingType === "timed_hold"
+          ? presc.workSec
+          : ex.trackingType === "interval" || ex.trackingType === "emom"
+          ? Number(ex.workSec || 60)
+          : computeRepWorkSeconds(presc.reps, ex.tempo);
+
       const restSec =
-        ex.trackingType === "emom" ? 0 : Number(ex.restSec ?? presc.restSec ?? 20);
+        isCircuit || ex.trackingType === "emom"
+          ? 0
+          : Number(presc.restSec ?? ex.restSec ?? 60);
+
       const transitionSec = Number(
         (profile.audioSettings && profile.audioSettings.transitionSeconds) || 75
       );
+
+      const pendingBackOff =
+        !isCircuit &&
+        presc.backOff &&
+        (!workingDraft.backOffProgress || !workingDraft.backOffProgress[ex.id])
+          ? {
+              reps: presc.backOff.reps,
+              weight: presc.backOff.weight,
+              restBeforeSec: presc.backOff.restBeforeSec,
+              tempo: presc.backOff.tempo || "1-0-1-0",
+              workSec: computeRepWorkSeconds(
+                presc.backOff.reps,
+                presc.backOff.tempo || "1-0-1-0"
+              )
+            }
+          : null;
+
       const originSnapshot = {
         programId: workingDraft.programId,
         cycle: workingDraft.cycle,
@@ -1123,11 +1166,17 @@ export function renderWorkoutView({
       };
 
       startAutoSequenceTimer({
-        rounds: presc.sets,
+        exerciseId: ex.id,
+        startRoundIdx,
+        totalDisplayRounds: presc.sets,
+        rounds: roundsToRun,
         workSec,
         restSec,
         unilateral: Boolean(ex.unilateral),
         switchSideSec: Number(ex.switchSideSec || 10),
+        targetReps: isRepExercise ? presc.reps : 0,
+        tempoStr: isRepExercise ? ex.tempo || "" : "",
+        backOff: pendingBackOff,
         title:
           ex.trackingType === "emom"
             ? `${ex.name} (${presc.reps} reps/phút)`
@@ -1151,11 +1200,56 @@ export function renderWorkoutView({
             onUpdateDraft(workingDraft);
           }
         },
-        onUpdate(timerState) {
-          onShowTimerDock(timerState, null);
+        onBackOffComplete() {
+          if (!pendingBackOff) {
+            return;
+          }
+          if (onRecordAutoTimerBackOff) {
+            onRecordAutoTimerBackOff({
+              originDraft: originSnapshot,
+              exId: ex.id,
+              targetReps: pendingBackOff.reps
+            });
+          } else {
+            if (!workingDraft.backOffProgress) {
+              workingDraft.backOffProgress = {};
+            }
+            workingDraft.backOffProgress[ex.id] = pendingBackOff.reps;
+            onUpdateDraft(workingDraft);
+          }
+        },
+        onUpdate(timerState, ctrl) {
+          onShowTimerDock(timerState, ctrl);
         },
         onAllComplete() {
           const nextEx = day.exercises[exIdx + 1];
+          if (isCircuit) {
+            const isLastInCircuit = exIdx === day.exercises.length - 1;
+            if (!isLastInCircuit && nextEx) {
+              workingDraft.activeCircuitPointer = { round: startRoundIdx, exIdx: exIdx + 1 };
+              onUpdateDraft(workingDraft);
+              startRestCountdown(
+                15,
+                `Chuyển tư thế → ${nextEx.name}`,
+                (st, ctrl) => onShowTimerDock(st, ctrl),
+                () => onClearTimerDock()
+              );
+            } else {
+              workingDraft.activeCircuitPointer = { round: startRoundIdx + 1, exIdx: 0 };
+              onUpdateDraft(workingDraft);
+              if (presc.restSec > 0) {
+                startRestCountdown(
+                  presc.restSec,
+                  `Nghỉ cuối vòng ${startRoundIdx + 1}`,
+                  (st, ctrl) => onShowTimerDock(st, ctrl),
+                  () => onClearTimerDock()
+                );
+              } else {
+                onClearTimerDock();
+              }
+            }
+            return;
+          }
           if (nextEx && transitionSec > 0) {
             startRestCountdown(
               transitionSec,
@@ -1166,8 +1260,10 @@ export function renderWorkoutView({
           } else {
             onClearTimerDock();
           }
+          onUpdateDraft(workingDraft);
         }
       });
+      onUpdateDraft(workingDraft);
       return;
     }
 

@@ -136,14 +136,14 @@ function renderTempoDockIfIdle() {
   }
   slot.innerHTML = `
     <div class="timer-dock">
-      <div style="min-width:0;">
-        <div style="font-size:12px;font-weight:600;color:var(--text-secondary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
-          Nhịp ${escapeHtml(activeTempoState.tempoStr)} · ${escapeHtml(activeTempoState.exName)}
-        </div>
-        <div class="timer-digits" id="dock-tempo-status" style="font-size:18px;">${escapeHtml(activeTempoState.statusText || "Đang đếm nhịp...")}</div>
+      <div style="font-size:12px;font-weight:600;color:var(--text-secondary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
+        Nhịp ${escapeHtml(activeTempoState.tempoStr)} · ${escapeHtml(activeTempoState.exName)}
       </div>
-      <div class="row-actions" style="gap:6px;flex-shrink:0;">
-        <button type="button" class="tool-pill primary" id="dock-stop-tempo">Dừng nhịp</button>
+      <div class="timer-dock-main">
+        <div class="timer-digits" id="dock-tempo-status" style="font-size:18px;">${escapeHtml(activeTempoState.statusText || "Đang đếm nhịp...")}</div>
+        <div class="row-actions" style="gap:6px;flex-shrink:0;">
+          <button type="button" class="tool-pill primary" id="dock-stop-tempo">Dừng nhịp</button>
+        </div>
       </div>
     </div>
   `;
@@ -156,7 +156,10 @@ function showTimerDock(timerState, controller) {
   activeCountdownVisible = true;
   activeRestController = controller || null;
   const slot = document.getElementById("timer-dock-slot");
-  const canAdjust = Boolean(activeRestController);
+  const canAdjust = Boolean(activeRestController && typeof activeRestController.adjust === "function");
+  const canSkipPhase = Boolean(
+    activeRestController && typeof activeRestController.skipPhase === "function"
+  );
 
   if (timerState.totalSec && timerState.totalSec >= timerState.remaining) {
     activeTimerTracker = {
@@ -182,20 +185,25 @@ function showTimerDock(timerState, controller) {
       <div class="timer-progress-track">
         <div class="timer-progress-fill" style="width:${pct}%;"></div>
       </div>
-      <div style="min-width:0;">
-        <div style="font-size:12px;font-weight:600;color:var(--text-secondary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
-          ${escapeHtml(timerState.label)}
-        </div>
-        <div class="timer-digits">${formatMmSs(timerState.remaining)}</div>
+      <div style="font-size:12px;font-weight:600;color:var(--text-secondary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
+        ${escapeHtml(timerState.label)}
       </div>
-      <div class="row-actions" style="gap:6px;flex-shrink:0;">
-        ${
-          canAdjust
-            ? `<button type="button" class="tool-pill" id="dock-minus">-15s</button>
-               <button type="button" class="tool-pill" id="dock-plus">+15s</button>`
-            : ""
-        }
-        <button type="button" class="tool-pill primary" id="dock-stop">Bỏ qua</button>
+      <div class="timer-dock-main">
+        <div class="timer-digits">${formatMmSs(timerState.remaining)}</div>
+        <div class="row-actions" style="gap:6px;flex-shrink:0;">
+          ${
+            canAdjust
+              ? `<button type="button" class="tool-pill" id="dock-minus">-15s</button>
+                 <button type="button" class="tool-pill" id="dock-plus">+15s</button>`
+              : ""
+          }
+          ${
+            canSkipPhase
+              ? `<button type="button" class="tool-pill" id="dock-skip-phase">Qua pha</button>`
+              : ""
+          }
+          <button type="button" class="tool-pill primary" id="dock-stop">${canSkipPhase ? "Dừng" : "Bỏ qua"}</button>
+        </div>
       </div>
     </div>
   `;
@@ -208,9 +216,17 @@ function showTimerDock(timerState, controller) {
       activeRestController.adjust(15);
     });
   }
+  if (canSkipPhase) {
+    slot.querySelector("#dock-skip-phase").addEventListener("click", () => {
+      activeRestController.skipPhase();
+    });
+  }
   slot.querySelector("#dock-stop").addEventListener("click", () => {
     stopActiveTimer();
     clearTimerDock();
+    if (activeTab === "workout") {
+      renderActiveTab();
+    }
   });
 }
 
@@ -357,6 +373,46 @@ function recordAutoTimerRound({ originDraft, exId, roundZeroIdx, targetNum }) {
   }
 }
 
+function recordAutoTimerBackOff({ originDraft, exId, targetReps }) {
+  const activeProf = getActiveProfile(appStore);
+  if (!activeProf || !originDraft) {
+    return;
+  }
+  const slotKey = buildSlotKey(
+    originDraft.programId,
+    originDraft.cycle || getCurrentCycle(activeProf),
+    originDraft.week,
+    originDraft.dayId
+  );
+  if (!activeProf.sessionDrafts || typeof activeProf.sessionDrafts !== "object") {
+    activeProf.sessionDrafts = {};
+  }
+  const targetDraft =
+    sessionDraft &&
+    buildSlotKey(
+      sessionDraft.programId,
+      sessionDraft.cycle || getCurrentCycle(activeProf),
+      sessionDraft.week,
+      sessionDraft.dayId
+    ) === slotKey &&
+    !sessionDraft.isReviewMode
+      ? sessionDraft
+      : activeProf.sessionDrafts[slotKey] || serializeSessionDraft(originDraft);
+
+  if (!targetDraft.backOffProgress || typeof targetDraft.backOffProgress !== "object") {
+    targetDraft.backOffProgress = {};
+  }
+  targetDraft.backOffProgress[exId] = targetReps;
+  activeProf.sessionDrafts[slotKey] = serializeSessionDraft(targetDraft);
+  saveDraftAndQueueCloudSync(appStore);
+
+  if (targetDraft === sessionDraft && activeTab === "workout") {
+    renderActiveTab();
+  } else {
+    updateTopbar();
+  }
+}
+
 function tickLiveWorkoutElapsedUi() {
   if (!appStore) {
     return;
@@ -418,7 +474,8 @@ function renderActiveTab() {
       onClearTimerDock: clearTimerDock,
       onToggleGlobalTempo: toggleGlobalTempo,
       onStopGlobalTempo: stopGlobalTempo,
-      onRecordAutoTimerRound: recordAutoTimerRound
+      onRecordAutoTimerRound: recordAutoTimerRound,
+      onRecordAutoTimerBackOff: recordAutoTimerBackOff
     });
     return;
   }
