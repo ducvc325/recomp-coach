@@ -34,6 +34,67 @@ export function mergeSessionDraftMaps(localDrafts, remoteDrafts) {
   return merged;
 }
 
+export function mergeWorkoutLogs(localLogs, remoteLogs) {
+  const byKey = new Map();
+  const addLog = (entry) => {
+    if (!entry || typeof entry !== "object") {
+      return;
+    }
+    const key = entry.id
+      ? `id::${entry.id}`
+      : `sig::${entry.date || ""}|${entry.week || 1}|${entry.dayId || entry.dayName || ""}`;
+    const existing = byKey.get(key);
+    if (!existing) {
+      byKey.set(key, cloneDeep(entry));
+      return;
+    }
+    const existingRichness = (existing.snapshot ? 2 : 0) + Object.keys(existing).length;
+    const incomingRichness = (entry.snapshot ? 2 : 0) + Object.keys(entry).length;
+    if (incomingRichness > existingRichness) {
+      byKey.set(key, cloneDeep(entry));
+    }
+  };
+  for (const item of Array.isArray(remoteLogs) ? remoteLogs : []) {
+    addLog(item);
+  }
+  for (const item of Array.isArray(localLogs) ? localLogs : []) {
+    addLog(item);
+  }
+  return Array.from(byKey.values())
+    .sort((a, b) => new Date(b.date || 0).getTime() - new Date(a.date || 0).getTime())
+    .slice(0, 360);
+}
+
+export function mergeBodyMetrics(localMetrics, remoteMetrics) {
+  const byKey = new Map();
+  for (const item of Array.isArray(remoteMetrics) ? remoteMetrics : []) {
+    if (item && (item.id || item.date)) {
+      byKey.set(String(item.id || item.date), cloneDeep(item));
+    }
+  }
+  for (const item of Array.isArray(localMetrics) ? localMetrics : []) {
+    if (item && (item.id || item.date)) {
+      byKey.set(String(item.id || item.date), cloneDeep(item));
+    }
+  }
+  return Array.from(byKey.values()).sort(
+    (a, b) => new Date(b.date || 0).getTime() - new Date(a.date || 0).getTime()
+  );
+}
+
+export function mergeDailyHabits(localHabits, remoteHabits) {
+  const merged = {};
+  const right = remoteHabits && typeof remoteHabits === "object" ? remoteHabits : {};
+  const left = localHabits && typeof localHabits === "object" ? localHabits : {};
+  for (const [k, v] of Object.entries(right)) {
+    merged[k] = cloneDeep(v);
+  }
+  for (const [k, v] of Object.entries(left)) {
+    merged[k] = merged[k] ? { ...merged[k], ...cloneDeep(v) } : cloneDeep(v);
+  }
+  return merged;
+}
+
 export function cloneDeep(obj) {
   return JSON.parse(JSON.stringify(obj));
 }
@@ -243,8 +304,6 @@ export function upgradeProfileBuiltInTemplate(profile) {
     new Set([...trackedExerciseSet, ...exerciseIds])
   );
 
-  profile.updatedAt = new Date().toISOString();
-  profile.pendingSync = true;
   return true;
 }
 
@@ -356,10 +415,6 @@ export function loadAppStore() {
     }
     if (upgradedAny) {
       saveAppStore(parsed);
-      const activeProf = parsed.profiles[parsed.activeProfileId];
-      if (activeProf) {
-        pushCloudSnapshotQuietly(activeProf);
-      }
     }
     return parsed;
   } catch (err) {
@@ -623,16 +678,31 @@ export async function syncWithSupabase(store) {
   if (rows.length > 0 && rows[0].payload && rows[0].payload.id) {
     const remotePayload = rows[0].payload;
     upgradeProfileBuiltInTemplate(remotePayload);
-    ensureCurrentCycleAligned(remotePayload);
     const remoteTime = new Date(remotePayload.updatedAt || rows[0].updated_at || 0).getTime();
     const localTime = new Date(localProfile.updatedAt || 0).getTime();
     const mergedDrafts = mergeSessionDraftMaps(
       localProfile.sessionDrafts,
       remotePayload.sessionDrafts
     );
+    const mergedLogs = mergeWorkoutLogs(
+      localProfile.workoutLogs,
+      remotePayload.workoutLogs
+    );
+    const mergedMetrics = mergeBodyMetrics(
+      localProfile.bodyMetrics,
+      remotePayload.bodyMetrics
+    );
+    const mergedHabits = mergeDailyHabits(
+      localProfile.dailyHabits,
+      remotePayload.dailyHabits
+    );
 
     if (remoteTime > localTime && !localProfile.pendingSync) {
       remotePayload.sessionDrafts = mergedDrafts;
+      remotePayload.workoutLogs = mergedLogs;
+      remotePayload.bodyMetrics = mergedMetrics;
+      remotePayload.dailyHabits = mergedHabits;
+      ensureCurrentCycleAligned(remotePayload);
       remotePayload.pendingSync = false;
       store.profiles[remotePayload.id] = remotePayload;
       store.activeProfileId = remotePayload.id;
@@ -640,6 +710,10 @@ export async function syncWithSupabase(store) {
       return { direction: "pulled", timestamp: rows[0].updated_at };
     }
     localProfile.sessionDrafts = mergedDrafts;
+    localProfile.workoutLogs = mergedLogs;
+    localProfile.bodyMetrics = mergedMetrics;
+    localProfile.dailyHabits = mergedHabits;
+    ensureCurrentCycleAligned(localProfile);
   }
 
   const syncStamp = localProfile.updatedAt || new Date().toISOString();

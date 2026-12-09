@@ -336,9 +336,13 @@ export function renderWorkoutView({
 
   const cycleOptions = Array.from({ length: Math.max(1, overview.maxCycle) }, (_, idx) => {
     const c = idx + 1;
-    const suffix =
-      c === currentCycle ? ` (${overview.cycleDoneSlots}/${overview.cycleTargetSessions})` : "";
-    return `<option value="${c}" ${c === currentCycle ? "selected" : ""}>Chu kỳ ${c}${suffix}</option>`;
+    const doneCount =
+      overview.cycleDoneMap && overview.cycleDoneMap[c] !== undefined
+        ? overview.cycleDoneMap[c]
+        : c === currentCycle
+        ? overview.cycleDoneSlots
+        : 0;
+    return `<option value="${c}" ${c === currentCycle ? "selected" : ""}>Chu kỳ ${c} (${doneCount}/${overview.cycleTargetSessions})</option>`;
   }).join("");
 
   const weekTabsHtml = overview.weeksSummary
@@ -898,6 +902,7 @@ export function renderWorkoutView({
       const nextC = Math.max(1, Number(e.target.value || 1));
       onMutateProfile((p) => {
         p.currentCycle = nextC;
+        p.explicitCycleStart = nextC;
       }, true);
     });
   }
@@ -989,6 +994,7 @@ export function renderWorkoutView({
       onClearTimerDock();
       onMutateProfile((p) => {
         p.currentCycle = nextC;
+        p.explicitCycleStart = nextC;
         p.currentWeek = 1;
         p.currentDayIndex = 0;
       }, true);
@@ -1729,6 +1735,7 @@ export function renderWorkoutView({
           if (currentWeek + 1 > totalWeeks) {
             p.currentWeek = 1;
             p.currentCycle = currentCycle + 1;
+            p.explicitCycleStart = currentCycle + 1;
           } else {
             p.currentWeek = currentWeek + 1;
           }

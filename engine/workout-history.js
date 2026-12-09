@@ -164,15 +164,55 @@ function isBackOffSetEntry(val) {
   return typeof val === "string" && val.includes("xả");
 }
 
+function normalizeCompareText(str) {
+  return String(str ?? "")
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, " ");
+}
+
+function doesLegacyLogMatchProgram(safeLog, activeProgram) {
+  if (!activeProgram) {
+    return false;
+  }
+  if (!safeLog.programName || safeLog.programName === activeProgram.name) {
+    return true;
+  }
+  const days = Array.isArray(activeProgram.days) ? activeProgram.days : [];
+  const exIdSet = new Set();
+  const exNameSet = new Set();
+  for (const d of days) {
+    for (const ex of d.exercises || []) {
+      if (ex.id) {
+        exIdSet.add(ex.id);
+      }
+      if (ex.name) {
+        exNameSet.add(normalizeCompareText(ex.name));
+      }
+    }
+  }
+  const rawExercises = Array.isArray(safeLog.exercises) ? safeLog.exercises : [];
+  for (const item of rawExercises) {
+    if (item && item.exerciseId && exIdSet.has(item.exerciseId)) {
+      return true;
+    }
+    if (item && item.name && exNameSet.has(normalizeCompareText(item.name))) {
+      return true;
+    }
+  }
+  if (safeLog.dayId && days.some((d) => d.id === safeLog.dayId)) {
+    return true;
+  }
+  return false;
+}
+
 export function normalizeWorkoutLog(log, activeProgram) {
   const safeLog = log || {};
   const cycle = Math.max(1, Number(safeLog.cycle || 1));
   const week = Math.max(1, Number(safeLog.week || 1));
   const programId =
     safeLog.programId ||
-    (activeProgram && (!safeLog.programName || safeLog.programName === activeProgram.name)
-      ? activeProgram.id
-      : "other");
+    (doesLegacyLogMatchProgram(safeLog, activeProgram) ? activeProgram.id : "other");
 
   let dayId = safeLog.dayId || null;
   let dayIndex = typeof safeLog.dayIndex === "number" ? safeLog.dayIndex : -1;
@@ -201,6 +241,32 @@ export function normalizeWorkoutLog(log, activeProgram) {
       }
     } else if (!dayId && dayIndex >= 0 && activeProgram.days[dayIndex]) {
       dayId = activeProgram.days[dayIndex].id;
+    }
+    if (dayIndex < 0 && Array.isArray(safeLog.exercises) && safeLog.exercises.length > 0) {
+      const loggedNames = new Set(
+        safeLog.exercises.map((item) => normalizeCompareText(item && item.name)).filter(Boolean)
+      );
+      const loggedIds = new Set(
+        safeLog.exercises.map((item) => item && item.exerciseId).filter(Boolean)
+      );
+      let bestIdx = -1;
+      let bestScore = 0;
+      for (let idx = 0; idx < activeProgram.days.length; idx += 1) {
+        let score = 0;
+        for (const ex of activeProgram.days[idx].exercises || []) {
+          if (loggedIds.has(ex.id) || loggedNames.has(normalizeCompareText(ex.name))) {
+            score += 1;
+          }
+        }
+        if (score > bestScore) {
+          bestScore = score;
+          bestIdx = idx;
+        }
+      }
+      if (bestIdx >= 0 && bestScore > 0) {
+        dayIndex = bestIdx;
+        dayId = activeProgram.days[bestIdx].id;
+      }
     }
   }
 
@@ -284,10 +350,7 @@ export function normalizeProfileWorkoutLogs(rawLogs, activeProgram) {
   const progId = activeProgram && activeProgram.id;
 
   let runningCycle = 1;
-  let prevWeek = 0;
-  let prevDayIndex = -1;
-  let prevTimeMs = 0;
-  const seenSlotsInCycle = new Set();
+  const lastSlotTimeInCycle = new Map();
 
   for (let i = preliminary.length - 1; i >= 0; i -= 1) {
     const item = preliminary[i];
@@ -303,29 +366,21 @@ export function normalizeProfileWorkoutLogs(rawLogs, activeProgram) {
       const explicitC = Math.max(1, Number(item.raw.cycle || 1));
       if (explicitC !== runningCycle) {
         runningCycle = explicitC;
-        seenSlotsInCycle.clear();
+        lastSlotTimeInCycle.clear();
       }
     } else {
-      const wrappedBackward = prevWeek > 0 && item.week < prevWeek;
-      const repeatedSameSlotNewWeek =
-        seenSlotsInCycle.has(slotId) &&
-        prevTimeMs > 0 &&
-        tMs > 0 &&
-        tMs - prevTimeMs > 36 * 3600 * 1000;
-      if (wrappedBackward || repeatedSameSlotNewWeek) {
+      const prevSlotMs = lastSlotTimeInCycle.get(slotId) || 0;
+      const repeatedSameSlotNextCycle =
+        prevSlotMs > 0 && tMs > 0 && tMs - prevSlotMs > 14 * 24 * 3600 * 1000;
+      if (repeatedSameSlotNextCycle) {
         runningCycle += 1;
-        seenSlotsInCycle.clear();
+        lastSlotTimeInCycle.clear();
       }
       item.cycle = runningCycle;
       item.id = item.raw.id || `log_legacy_${runningCycle}_${item.week}_${item.dayId || "unknown"}`;
     }
 
-    seenSlotsInCycle.add(slotId);
-    prevWeek = item.week;
-    prevDayIndex = item.dayIndex;
-    if (tMs > 0) {
-      prevTimeMs = tMs;
-    }
+    lastSlotTimeInCycle.set(slotId, tMs > 0 ? tMs : Date.now());
   }
 
   return preliminary;
@@ -344,35 +399,24 @@ export function ensureCurrentCycleAligned(profile) {
   }
   let changed = false;
   const maxInferredCycle = normLogs.reduce((mx, l) => Math.max(mx, l.cycle), 1);
-  if (Number(profile.currentCycle || 1) < maxInferredCycle) {
+  const curCycle = getCurrentCycle(profile);
+
+  if (curCycle < maxInferredCycle) {
     profile.currentCycle = maxInferredCycle;
     changed = true;
-  }
-
-  const curCycle = getCurrentCycle(profile);
-  const curWeek = Number(profile.currentWeek || 1);
-  const days = program.days || [];
-  const curDayIdx = Math.min(profile.currentDayIndex || 0, Math.max(0, days.length - 1));
-  const curDay = days[curDayIdx];
-  if (!curDay) {
-    return changed;
-  }
-
-  const slotKey = buildSlotKey(program.id, curCycle, curWeek, curDay.id);
-  const activeDraft = profile.sessionDrafts && profile.sessionDrafts[slotKey];
-  if (activeDraft && hasDraftActivity(activeDraft)) {
-    return changed;
-  }
-
-  const matchingLog = normLogs.find(
-    (l) => l.cycle === curCycle && l.week === curWeek && l.dayId === curDay.id
-  );
-  if (matchingLog) {
-    const logAgeMs = matchingLog.date ? Date.now() - new Date(matchingLog.date).getTime() : Infinity;
-    const rawHadNoCycle =
-      !matchingLog.raw || matchingLog.raw.cycle === undefined || matchingLog.raw.cycle === null;
-    if (rawHadNoCycle && logAgeMs > 14 * 3600 * 1000) {
-      profile.currentCycle = curCycle + 1;
+  } else if (curCycle > maxInferredCycle) {
+    const hasLogInCurCycle = normLogs.some((l) => l.cycle === curCycle);
+    const drafts = profile.sessionDrafts || {};
+    const hasDraftInCurCycle = Object.values(drafts).some(
+      (d) =>
+        d &&
+        d.programId === program.id &&
+        Math.max(1, Number(d.cycle || 1)) === curCycle &&
+        (hasDraftActivity(d) || d.firstActionAt)
+    );
+    const explicitlyStarted = Number(profile.explicitCycleStart || 0) === curCycle;
+    if (!hasLogInCurCycle && !hasDraftInCurCycle && !explicitlyStarted) {
+      profile.currentCycle = maxInferredCycle;
       changed = true;
     }
   }
@@ -490,16 +534,24 @@ export function computeTrainingOverview(profile) {
   const daysPerWeek = days.length;
   const cycleTargetSessions = totalWeeks * daysPerWeek;
 
-  // Build fastest lookup for latest log per (week, dayId) in currentCycle
+  const cycleSlotSets = new Map();
   const slotLogMap = new Map();
   for (const norm of programLogs) {
-    if (norm.cycle !== currentCycle || !norm.dayId) {
+    if (!norm.dayId) {
       continue;
     }
     const key = `${norm.week}::${norm.dayId}`;
-    if (!slotLogMap.has(key)) {
+    if (!cycleSlotSets.has(norm.cycle)) {
+      cycleSlotSets.set(norm.cycle, new Set());
+    }
+    cycleSlotSets.get(norm.cycle).add(key);
+    if (norm.cycle === currentCycle && !slotLogMap.has(key)) {
       slotLogMap.set(key, norm);
     }
+  }
+  const cycleDoneMap = {};
+  for (let c = 1; c <= maxCycle; c += 1) {
+    cycleDoneMap[c] = cycleSlotSets.has(c) ? cycleSlotSets.get(c).size : 0;
   }
 
   const weeksSummary = [];
@@ -579,6 +631,7 @@ export function computeTrainingOverview(profile) {
     daysPerWeek,
     cycleTargetSessions,
     cycleDoneSlots,
+    cycleDoneMap,
     cyclePassedSlots,
     cyclePartialSlots,
     weeksSummary,
