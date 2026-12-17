@@ -127,6 +127,9 @@ function showTimerDock(timerState, controller) {
   activeRestController = controller || null;
   const slot = document.getElementById("timer-dock-slot");
   const canAdjust = Boolean(activeRestController && typeof activeRestController.adjust === "function");
+  const canSkipPhase = Boolean(
+    activeRestController && typeof activeRestController.skipPhase === "function"
+  );
 
   if (timerState.totalSec && timerState.totalSec >= timerState.remaining) {
     activeTimerTracker = {
@@ -164,7 +167,12 @@ function showTimerDock(timerState, controller) {
                  <button type="button" class="tool-pill" id="dock-plus">+15s</button>`
               : ""
           }
-          <button type="button" class="tool-pill primary" id="dock-stop">Bỏ qua</button>
+          ${
+            canSkipPhase
+              ? `<button type="button" class="tool-pill" id="dock-skip-phase">Qua pha</button>`
+              : ""
+          }
+          <button type="button" class="tool-pill primary" id="dock-stop">${canSkipPhase ? "Dừng" : "Bỏ qua"}</button>
         </div>
       </div>
     </div>
@@ -176,6 +184,11 @@ function showTimerDock(timerState, controller) {
     });
     slot.querySelector("#dock-plus").addEventListener("click", () => {
       activeRestController.adjust(15);
+    });
+  }
+  if (canSkipPhase) {
+    slot.querySelector("#dock-skip-phase").addEventListener("click", () => {
+      activeRestController.skipPhase();
     });
   }
   slot.querySelector("#dock-stop").addEventListener("click", () => {
@@ -214,6 +227,49 @@ function persistDraftToStore(draftObj) {
     delete activeProf.sessionDrafts[slotKey];
   }
   saveDraftAndQueueCloudSync(appStore);
+}
+
+function recordIntervalRound({ originDraft, exId, roundZeroIdx }) {
+  const activeProf = getActiveProfile(appStore);
+  if (!activeProf || !originDraft) {
+    return;
+  }
+  const slotKey = buildSlotKey(
+    originDraft.programId,
+    originDraft.cycle || getCurrentCycle(activeProf),
+    originDraft.week,
+    originDraft.dayId
+  );
+  if (!activeProf.sessionDrafts || typeof activeProf.sessionDrafts !== "object") {
+    activeProf.sessionDrafts = {};
+  }
+  const targetDraft =
+    sessionDraft &&
+    buildSlotKey(
+      sessionDraft.programId,
+      sessionDraft.cycle || getCurrentCycle(activeProf),
+      sessionDraft.week,
+      sessionDraft.dayId
+    ) === slotKey &&
+    !sessionDraft.isReviewMode
+      ? sessionDraft
+      : activeProf.sessionDrafts[slotKey] || serializeSessionDraft(originDraft);
+
+  if (!targetDraft.firstActionAt) {
+    targetDraft.firstActionAt = new Date().toISOString();
+  }
+  if (!Array.isArray(targetDraft.exerciseProgress[exId])) {
+    targetDraft.exerciseProgress[exId] = [];
+  }
+  targetDraft.exerciseProgress[exId][roundZeroIdx] = 1;
+  activeProf.sessionDrafts[slotKey] = serializeSessionDraft(targetDraft);
+  saveDraftAndQueueCloudSync(appStore);
+
+  if (targetDraft === sessionDraft && activeTab === "workout") {
+    renderActiveTab();
+  } else {
+    updateTopbar();
+  }
 }
 
 function tickLiveWorkoutElapsedUi() {
@@ -267,7 +323,8 @@ function renderActiveTab() {
         renderActiveTab();
       },
       onShowTimerDock: showTimerDock,
-      onClearTimerDock: clearTimerDock
+      onClearTimerDock: clearTimerDock,
+      onRecordIntervalRound: recordIntervalRound
     });
     return;
   }
