@@ -122,16 +122,7 @@ export function evaluateLoggedExercise({
     arr.length >= Number(prescBefore.sets || 1) &&
     arr.every((v) => Number(v) >= targetVal);
 
-  const needsRir =
-    !isDeload &&
-    exercise.trackingType !== "interval" &&
-    exercise.trackingType !== "emom";
-  const targetRir = Number(exercise.targetRir ?? 0);
-  const actualRir =
-    loggedRir === null || loggedRir === undefined ? targetRir : Number(loggedRir);
-  const cleanRir = !needsRir || actualRir >= targetRir;
-
-  if (hitAllMain && cleanRir && boDone) {
+  if (hitAllMain && boDone) {
     return { status: "pass", targetVal, failReason: "" };
   }
 
@@ -144,8 +135,6 @@ export function evaluateLoggedExercise({
     } else {
       failReason = "Chưa đủ reps mục tiêu";
     }
-  } else if (!cleanRir) {
-    failReason = `RIR ${actualRir} thấp hơn chuẩn RIR ${targetRir}`;
   } else {
     failReason = "Thiếu hiệp Back-off xả cơ";
   }
@@ -205,6 +194,49 @@ function doesLegacyLogMatchProgram(safeLog, activeProgram) {
     return true;
   }
   return false;
+}
+
+function extractBaseExerciseTitle(name) {
+  return normalizeCompareText(String(name || "").split(/[(—]/)[0]);
+}
+
+export function findLoggedExerciseForTemplate(normExercises, templateEx, dayExercises = []) {
+  const list = Array.isArray(normExercises) ? normExercises : [];
+  if (!templateEx || list.length === 0) {
+    return null;
+  }
+  const byId = list.find((item) => item && item.exerciseId && item.exerciseId === templateEx.id);
+  if (byId) {
+    return byId;
+  }
+  const targetFull = normalizeCompareText(templateEx.name);
+  const byExactName = list.find((item) => item && normalizeCompareText(item.name) === targetFull);
+  if (byExactName) {
+    return byExactName;
+  }
+  const targetBase = extractBaseExerciseTitle(templateEx.name);
+  if (targetBase) {
+    const sameBaseTemplateCount = (dayExercises || []).filter(
+      (dEx) => extractBaseExerciseTitle(dEx && dEx.name) === targetBase
+    ).length;
+    if (sameBaseTemplateCount <= 1) {
+      const byBase = list.find(
+        (item) => item && extractBaseExerciseTitle(item.name) === targetBase
+      );
+      if (byBase) {
+        return byBase;
+      }
+    }
+  }
+  if (templateEx.equipment === "jump_rope" || templateEx.trackingType === "interval") {
+    const jrCandidates = list.filter((item) =>
+      normalizeCompareText(item && item.name).includes("nhảy dây")
+    );
+    if (jrCandidates.length === 1) {
+      return jrCandidates[0];
+    }
+  }
+  return null;
 }
 
 export function normalizeWorkoutLog(log, activeProgram) {
@@ -282,6 +314,15 @@ export function normalizeWorkoutLog(log, activeProgram) {
 
     let status = e.status;
     let failReason = e.failReason || "";
+    if (
+      status === "partial" &&
+      /^RIR\b/i.test(failReason) &&
+      mainNums.length > 0 &&
+      mainNums.every((n) => n > 0)
+    ) {
+      status = "pass";
+      failReason = "";
+    }
     if (status !== "pass" && status !== "partial" && status !== "skipped") {
       if (mainNums.length === 0 || mainNums.every((n) => n <= 0)) {
         status = "skipped";
@@ -302,6 +343,12 @@ export function normalizeWorkoutLog(log, activeProgram) {
       sets: setsArr,
       mainNums,
       backOffReps: boNum,
+      targetVal:
+        e.targetVal !== undefined && e.targetVal !== null ? Number(e.targetVal) : null,
+      backOffTarget:
+        e.backOffTarget !== undefined && e.backOffTarget !== null
+          ? Number(e.backOffTarget)
+          : null,
       rir: e.rir,
       targetRir: e.targetRir,
       status,
@@ -309,14 +356,19 @@ export function normalizeWorkoutLog(log, activeProgram) {
     };
   });
 
-  const totalCount = Number(safeLog.totalCount || normExercises.length || 0);
+  const totalCount =
+    normExercises.length > 0 ? normExercises.length : Number(safeLog.totalCount || 0);
   const passedCount =
-    safeLog.passedCount !== undefined && safeLog.passedCount !== null
-      ? Number(safeLog.passedCount)
-      : normExercises.filter((e) => e.status === "pass").length;
+    normExercises.length > 0
+      ? normExercises.filter((e) => e.status === "pass").length
+      : Number(safeLog.passedCount || 0);
 
   const sessionStatus =
-    safeLog.sessionStatus === "pass" || safeLog.sessionStatus === "partial"
+    normExercises.length > 0
+      ? passedCount === totalCount
+        ? "pass"
+        : "partial"
+      : safeLog.sessionStatus === "pass" || safeLog.sessionStatus === "partial"
       ? safeLog.sessionStatus
       : totalCount > 0 && passedCount === totalCount
       ? "pass"
@@ -458,28 +510,36 @@ export function reconstructReviewDraftFromLog(profile, day, dayIndex, week, cycl
       week,
       profile.equipmentProfile
     );
-    const loggedEx = (normLog.exercises || []).find(
-      (item) => (item.exerciseId && item.exerciseId === ex.id) || item.name === ex.name
-    );
+    const loggedEx = findLoggedExerciseForTemplate(normLog.exercises, ex, day.exercises);
 
     if (snap && snap.exerciseProgress && Array.isArray(snap.exerciseProgress[ex.id])) {
       exerciseProgress[ex.id] = [...snap.exerciseProgress[ex.id]];
     } else if (loggedEx && loggedEx.mainNums.length > 0) {
-      const padded = Array.from({ length: Math.max(presc.sets, loggedEx.mainNums.length) }, (_, idx) =>
-        idx < loggedEx.mainNums.length ? loggedEx.mainNums[idx] : 0
-      );
-      exerciseProgress[ex.id] = padded;
-    } else {
+      exerciseProgress[ex.id] = [...loggedEx.mainNums];
+    } else if (loggedEx) {
       exerciseProgress[ex.id] = Array(presc.sets).fill(0);
+    } else {
+      exerciseProgress[ex.id] = Array(presc.sets).fill(null);
     }
 
     if (presc.backOff) {
-      if (snap && snap.backOffProgress && snap.backOffProgress[ex.id] !== undefined) {
+      if (
+        snap &&
+        snap.backOffProgress &&
+        snap.backOffProgress[ex.id] !== undefined &&
+        snap.backOffProgress[ex.id] !== null
+      ) {
         backOffProgress[ex.id] = snap.backOffProgress[ex.id];
       } else if (loggedEx && loggedEx.backOffReps !== null) {
         backOffProgress[ex.id] = loggedEx.backOffReps;
-      } else {
+      } else if (
+        loggedEx &&
+        loggedEx.status === "partial" &&
+        /back-off/i.test(loggedEx.failReason || "")
+      ) {
         backOffProgress[ex.id] = 0;
+      } else {
+        backOffProgress[ex.id] = null;
       }
     }
 

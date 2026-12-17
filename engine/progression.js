@@ -342,7 +342,7 @@ function evaluateMainExerciseProgression({
   if (hitAllSets && !cleanRir) {
     return {
       nextState: next,
-      badgeType: "caution",
+      badgeType: "info",
       summary: `${exercise.name}: Đủ số lượng nhưng RIR ${actualRir} thấp hơn chuẩn RIR ${targetRir} -> Giữ nguyên mức hiện tại thêm 1 buổi cho vững form.`
     };
   }

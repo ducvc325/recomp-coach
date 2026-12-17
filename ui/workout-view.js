@@ -18,6 +18,7 @@ import {
   computeTrainingOverview,
   evaluateLoggedExercise,
   findLatestLogForSlot,
+  findLoggedExerciseForTemplate,
   formatElapsedSince,
   getCurrentCycle,
   hasDraftActivity,
@@ -493,9 +494,7 @@ export function renderWorkoutView({
           ? sessionDraft.backOffProgress[ex.id] ?? null
           : null;
       const loggedExReview = isReviewMode
-        ? (reviewLog.exercises || []).find(
-            (item) => (item.exerciseId && item.exerciseId === ex.id) || item.name === ex.name
-          )
+        ? findLoggedExerciseForTemplate(reviewLog.exercises, ex, day.exercises)
         : null;
       const displayWeight =
         isReviewMode && loggedExReview ? Number(loggedExReview.weight || 0) : presc.weight;
@@ -554,12 +553,22 @@ export function renderWorkoutView({
 
       const setsButtons = progressArr
         .map((doneVal, setIdx) => {
-          const targetNum =
+          const liveTargetNum =
             ex.trackingType === "timed_hold"
               ? presc.workSec
               : ex.trackingType === "interval"
               ? 1
               : presc.reps;
+          const targetNum =
+            isReviewMode && loggedExReview && loggedExReview.targetVal
+              ? loggedExReview.targetVal
+              : liveTargetNum;
+          const reviewSetPassed =
+            isReviewMode &&
+            loggedExReview &&
+            loggedExReview.status === "pass" &&
+            doneVal !== null &&
+            Number(doneVal) > 0;
 
           const isNextSet =
             !isReviewMode &&
@@ -576,7 +585,7 @@ export function renderWorkoutView({
                 : ex.trackingType === "interval"
                 ? `V${setIdx + 1}`
                 : `${presc.reps}`;
-          } else if (doneVal >= targetNum) {
+          } else if (reviewSetPassed || doneVal >= targetNum) {
             stateCls = "done";
             circleLabel =
               ex.trackingType === "timed_hold"
@@ -612,17 +621,30 @@ export function renderWorkoutView({
       let backOffBtnHtml = "";
       if (hasBackOff) {
         const boTarget = presc.backOff.reps;
+        const baseBoFloor = isDeload
+          ? Math.max(4, Math.round((Number((ex.backOff && ex.backOff.reps) || 10) * 2) / 3))
+          : Number((ex.backOff && ex.backOff.reps) || 10);
+        const boPassThreshold =
+          isReviewMode && loggedExReview && loggedExReview.backOffTarget
+            ? loggedExReview.backOffTarget
+            : baseBoFloor;
+        const reviewBoPassed =
+          isReviewMode &&
+          loggedExReview &&
+          loggedExReview.status === "pass" &&
+          backOffVal !== null &&
+          Number(backOffVal) > 0;
         const isNextBackOff = !isReviewMode && firstPendingIdx === -1 && backOffVal === null;
         let boStateCls = "";
         let boCircleLabel = `${boTarget}${presc.backOff.isAmrap ? "+" : ""}`;
         let boCaption = `${presc.backOff.weight}kg · Xả`;
         if (backOffVal !== null) {
           boCircleLabel = `${backOffVal}`;
-          if (backOffVal >= boTarget) {
+          if (reviewBoPassed || backOffVal >= boPassThreshold) {
             boStateCls = "done";
           } else {
             boStateCls = "partial";
-            boCaption = `${backOffVal}/${boTarget} · Xả`;
+            boCaption = `${backOffVal}/${boPassThreshold} · Xả`;
           }
         }
         backOffBtnHtml = `
@@ -658,12 +680,13 @@ export function renderWorkoutView({
             <span>${isTransitionRunning ? "Dừng nghỉ" : `Nghỉ chuyển ${formatRestCompact(transitionRestSec)}`}</span>
           </button>`;
 
-      const exVerdictBadgeHtml =
-        isReviewMode && loggedExReview
+      const exVerdictBadgeHtml = isReviewMode
+        ? loggedExReview
           ? loggedExReview.status === "pass"
             ? `<span class="badge badge-pass ex-verdict-tag">${ICONS.check}<span>Đạt</span></span>`
             : `<span class="badge badge-caution ex-verdict-tag">${ICONS.alert}<span>${escapeHtml(loggedExReview.failReason || "Chưa đạt")}</span></span>`
-          : "";
+          : `<span class="badge ex-verdict-tag">Chưa có lúc lưu</span>`
+        : "";
 
       const rirInlineHtml =
         ex.trackingType !== "interval" && ex.trackingType !== "emom"
@@ -739,6 +762,9 @@ export function renderWorkoutView({
     .join("");
 
   const totalExercises = day.exercises.length;
+  const displayTotalExercises = isReviewMode
+    ? Number(reviewLog.totalCount || totalExercises)
+    : totalExercises;
   const completedExercises = isReviewMode
     ? reviewLog.passedCount
     : day.exercises.filter((ex) => {
@@ -845,7 +871,7 @@ export function renderWorkoutView({
                 ? ICONS.check
                 : ""
             }
-            <span>${isReviewMode ? `Đạt ${completedExercises}/${totalExercises} bài` : `Đã xong ${completedExercises}/${totalExercises} bài`}</span>
+            <span>${isReviewMode ? `Đạt ${completedExercises}/${displayTotalExercises} bài` : `Đã xong ${completedExercises}/${totalExercises} bài`}</span>
           </span>
           ${
             !isReviewMode && sessionDraft.firstActionAt
@@ -1672,6 +1698,8 @@ export function renderWorkoutView({
             name: ex.name,
             weight: prescBefore.weight,
             sets: loggedSets,
+            targetVal: outcome.targetVal,
+            backOffTarget: prescBefore.backOff ? prescBefore.backOff.reps : null,
             rir: loggedRir,
             targetRir: ex.targetRir ?? 0,
             status: outcome.status,
