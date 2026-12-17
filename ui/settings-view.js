@@ -37,7 +37,6 @@ export function renderSettingsView({
   const audio = profile.audioSettings || {
     melodyStyle: "victory_arp",
     volumeBoost: 1.35,
-    prepSeconds: 7,
     transitionSeconds: 75
   };
   const cloudCfg = loadCloudConfig();
@@ -95,7 +94,7 @@ export function renderSettingsView({
         </div>
         <div class="form-grid">
           <div class="field">
-            <label class="field-label" for="sel-melody-style">Kiểu giai điệu báo hiệp</label>
+            <label class="field-label" for="sel-melody-style">Kiểu giai điệu báo hết giờ nghỉ</label>
             <select id="sel-melody-style">
               <option value="victory_arp" ${audio.melodyStyle === "victory_arp" ? "selected" : ""}>Giai điệu Thể thao Hào hứng (6 nốt)</option>
               <option value="boxing_bell" ${audio.melodyStyle === "boxing_bell" ? "selected" : ""}>Chuông Võ đài Boxing (Rõ nhất khi mở nhạc to)</option>
@@ -109,10 +108,6 @@ export function renderSettingsView({
               <option value="1.35" ${Number(audio.volumeBoost) === 1.35 ? "selected" : ""}>Rõ xuyên nhạc nền (135% - Khuyên dùng)</option>
               <option value="1.75" ${Number(audio.volumeBoost) === 1.75 ? "selected" : ""}>Cực đại (175%)</option>
             </select>
-          </div>
-          <div class="field">
-            <label class="field-label" for="inp-prep-sec">Giây chuẩn bị vào tư thế đầu bài</label>
-            <input id="inp-prep-sec" type="number" min="3" max="30" value="${audio.prepSeconds ?? 7}" />
           </div>
           <div class="field">
             <label class="field-label" for="inp-trans-sec">Giây nghỉ chuyển sang bài mới</label>
@@ -297,14 +292,13 @@ export function renderSettingsView({
       const nextAudio = {
         melodyStyle: container.querySelector("#sel-melody-style").value,
         volumeBoost: Number(container.querySelector("#sel-vol-boost").value || 1.35),
-        prepSeconds: Math.max(3, Number(container.querySelector("#inp-prep-sec").value || 7)),
         transitionSeconds: Math.max(0, Number(container.querySelector("#inp-trans-sec").value ?? 75))
       };
       configureAudioPreferences(nextAudio);
       onMutateProfile((p) => {
         p.audioSettings = nextAudio;
       }, false);
-      playMusicalCue("start_work");
+      playMusicalCue("complete");
       showFeedback("pass", "Đã lưu giai điệu nhạc chuông và thời gian chuyển bài!");
       return;
     }

@@ -617,11 +617,6 @@ input[type="number"],
   background-color: var(--bg-interactive-hover);
 }
 
-.tool-pill.tempo-pill {
-  border-color: var(--state-info-border);
-  color: var(--state-info-fg);
-}
-
 .tool-pill.primary,
 .tool-pill.active {
   background-color: var(--action-primary);
@@ -1047,17 +1042,6 @@ textarea:focus,
   font-size: 12px;
   font-weight: 600;
   color: var(--text-secondary);
-}
-
-.weight-pill.tempo-inline-btn {
-  border-color: var(--state-info-border);
-  color: var(--state-info-fg);
-}
-
-.weight-pill.tempo-inline-btn.active {
-  background-color: var(--action-primary);
-  border-color: var(--action-primary);
-  color: var(--action-primary-fg);
 }
 
 .timer-dock {

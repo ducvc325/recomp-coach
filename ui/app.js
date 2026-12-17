@@ -1,11 +1,8 @@
 import {
   configureAudioPreferences,
   isAnyTimerRunning,
-  onTempoPacemakerStopped,
   resumePersistedRestTimer,
-  startTempoPacemaker,
-  stopActiveTimer,
-  stopTempoPacemaker
+  stopActiveTimer
 } from "../engine/audio-timers.js";
 import {
   buildSlotKey,
@@ -36,7 +33,6 @@ let sessionDraft = null;
 let activeRestController = null;
 let activeCountdownVisible = false;
 let activeTimerTracker = { label: "", maxSec: 1 };
-let activeTempoState = null;
 
 function escapeHtml(str) {
   return String(str ?? "")
@@ -126,41 +122,11 @@ function updateTopbar() {
   quickSwitchBtn.style.display = allIds.length > 1 ? "inline-flex" : "none";
 }
 
-function renderTempoDockIfIdle() {
-  if (activeCountdownVisible) {
-    return;
-  }
-  const slot = document.getElementById("timer-dock-slot");
-  if (!activeTempoState) {
-    slot.innerHTML = "";
-    return;
-  }
-  slot.innerHTML = `
-    <div class="timer-dock">
-      <div style="font-size:12px;font-weight:600;color:var(--text-secondary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
-        Nhịp ${escapeHtml(activeTempoState.tempoStr)} · ${escapeHtml(activeTempoState.exName)}
-      </div>
-      <div class="timer-dock-main">
-        <div class="timer-digits" id="dock-tempo-status" style="font-size:18px;">${escapeHtml(activeTempoState.statusText || "Đang đếm nhịp...")}</div>
-        <div class="row-actions" style="gap:6px;flex-shrink:0;">
-          <button type="button" class="tool-pill primary" id="dock-stop-tempo">Dừng nhịp</button>
-        </div>
-      </div>
-    </div>
-  `;
-  slot.querySelector("#dock-stop-tempo").addEventListener("click", () => {
-    stopGlobalTempo();
-  });
-}
-
 function showTimerDock(timerState, controller) {
   activeCountdownVisible = true;
   activeRestController = controller || null;
   const slot = document.getElementById("timer-dock-slot");
   const canAdjust = Boolean(activeRestController && typeof activeRestController.adjust === "function");
-  const canSkipPhase = Boolean(
-    activeRestController && typeof activeRestController.skipPhase === "function"
-  );
 
   if (timerState.totalSec && timerState.totalSec >= timerState.remaining) {
     activeTimerTracker = {
@@ -198,12 +164,7 @@ function showTimerDock(timerState, controller) {
                  <button type="button" class="tool-pill" id="dock-plus">+15s</button>`
               : ""
           }
-          ${
-            canSkipPhase
-              ? `<button type="button" class="tool-pill" id="dock-skip-phase">Qua pha</button>`
-              : ""
-          }
-          <button type="button" class="tool-pill primary" id="dock-stop">${canSkipPhase ? "Dừng" : "Bỏ qua"}</button>
+          <button type="button" class="tool-pill primary" id="dock-stop">Bỏ qua</button>
         </div>
       </div>
     </div>
@@ -217,98 +178,18 @@ function showTimerDock(timerState, controller) {
       activeRestController.adjust(15);
     });
   }
-  if (canSkipPhase) {
-    slot.querySelector("#dock-skip-phase").addEventListener("click", () => {
-      activeRestController.skipPhase();
-    });
-  }
   slot.querySelector("#dock-stop").addEventListener("click", () => {
     stopActiveTimer();
-    clearTimerDock();
-    if (activeTab === "workout") {
-      renderActiveTab();
-    }
+    clearTimerDock(true);
   });
 }
 
-function clearTimerDock() {
+function clearTimerDock(refreshWorkout = false) {
   activeCountdownVisible = false;
   activeRestController = null;
   activeTimerTracker = { label: "", maxSec: 1 };
-  if (activeTempoState) {
-    renderTempoDockIfIdle();
-  } else {
-    document.getElementById("timer-dock-slot").innerHTML = "";
-  }
-}
-
-function toggleGlobalTempo({ exId, exName, tempoStr }) {
-  if (activeTempoState && activeTempoState.exId === exId) {
-    stopGlobalTempo();
-    return;
-  }
-  stopActiveTimer();
-  activeCountdownVisible = false;
-  activeRestController = null;
-  activeTimerTracker = { label: "", maxSec: 1 };
-  stopTempoPacemaker();
-  activeTempoState = {
-    exId,
-    exName,
-    tempoStr,
-    statusText: ""
-  };
-  if (sessionDraft && !sessionDraft.isReviewMode) {
-    sessionDraft.activeTempoExerciseId = exId;
-    if (!sessionDraft.firstActionAt) {
-      sessionDraft.firstActionAt = new Date().toISOString();
-      persistDraftToStore(sessionDraft);
-    }
-  }
-  const ok = startTempoPacemaker(tempoStr, ({ phaseLabel, repCount }) => {
-    if (!activeTempoState || activeTempoState.exId !== exId) {
-      return;
-    }
-    const txt = `Rep ${repCount}: ${phaseLabel}`;
-    activeTempoState.statusText = txt;
-    if (sessionDraft) {
-      sessionDraft.activeTempoExerciseId = exId;
-      sessionDraft.tempoStatusText = txt;
-    }
-    const liveBtnLabel = document.querySelector(
-      `[data-action="toggle-tempo"][data-ex-id="${exId}"] .tempo-btn-label`
-    );
-    if (liveBtnLabel) {
-      liveBtnLabel.textContent = txt;
-    }
-    const dockTempoEl = document.getElementById("dock-tempo-status");
-    if (dockTempoEl) {
-      dockTempoEl.textContent = txt;
-    } else if (!activeCountdownVisible) {
-      renderTempoDockIfIdle();
-    }
-  });
-  if (!ok) {
-    activeTempoState = null;
-    return;
-  }
-  renderTempoDockIfIdle();
-  if (activeTab === "workout") {
-    renderActiveTab();
-  }
-}
-
-function stopGlobalTempo() {
-  stopTempoPacemaker();
-  activeTempoState = null;
-  if (sessionDraft) {
-    sessionDraft.activeTempoExerciseId = null;
-    sessionDraft.tempoStatusText = "";
-  }
-  if (!activeCountdownVisible) {
-    document.getElementById("timer-dock-slot").innerHTML = "";
-  }
-  if (activeTab === "workout") {
+  document.getElementById("timer-dock-slot").innerHTML = "";
+  if (refreshWorkout && activeTab === "workout") {
     renderActiveTab();
   }
 }
@@ -333,89 +214,6 @@ function persistDraftToStore(draftObj) {
     delete activeProf.sessionDrafts[slotKey];
   }
   saveDraftAndQueueCloudSync(appStore);
-}
-
-function recordAutoTimerRound({ originDraft, exId, roundZeroIdx, targetNum }) {
-  const activeProf = getActiveProfile(appStore);
-  if (!activeProf || !originDraft) {
-    return;
-  }
-  const slotKey = buildSlotKey(
-    originDraft.programId,
-    originDraft.cycle || getCurrentCycle(activeProf),
-    originDraft.week,
-    originDraft.dayId
-  );
-  if (!activeProf.sessionDrafts || typeof activeProf.sessionDrafts !== "object") {
-    activeProf.sessionDrafts = {};
-  }
-  const targetDraft =
-    sessionDraft &&
-    buildSlotKey(
-      sessionDraft.programId,
-      sessionDraft.cycle || getCurrentCycle(activeProf),
-      sessionDraft.week,
-      sessionDraft.dayId
-    ) === slotKey &&
-    !sessionDraft.isReviewMode
-      ? sessionDraft
-      : activeProf.sessionDrafts[slotKey] || serializeSessionDraft(originDraft);
-
-  if (!targetDraft.firstActionAt) {
-    targetDraft.firstActionAt = new Date().toISOString();
-  }
-  if (!Array.isArray(targetDraft.exerciseProgress[exId])) {
-    targetDraft.exerciseProgress[exId] = [];
-  }
-  targetDraft.exerciseProgress[exId][roundZeroIdx] = targetNum;
-  activeProf.sessionDrafts[slotKey] = serializeSessionDraft(targetDraft);
-  saveDraftAndQueueCloudSync(appStore);
-
-  if (targetDraft === sessionDraft && activeTab === "workout") {
-    renderActiveTab();
-  } else {
-    updateTopbar();
-  }
-}
-
-function recordAutoTimerBackOff({ originDraft, exId, targetReps }) {
-  const activeProf = getActiveProfile(appStore);
-  if (!activeProf || !originDraft) {
-    return;
-  }
-  const slotKey = buildSlotKey(
-    originDraft.programId,
-    originDraft.cycle || getCurrentCycle(activeProf),
-    originDraft.week,
-    originDraft.dayId
-  );
-  if (!activeProf.sessionDrafts || typeof activeProf.sessionDrafts !== "object") {
-    activeProf.sessionDrafts = {};
-  }
-  const targetDraft =
-    sessionDraft &&
-    buildSlotKey(
-      sessionDraft.programId,
-      sessionDraft.cycle || getCurrentCycle(activeProf),
-      sessionDraft.week,
-      sessionDraft.dayId
-    ) === slotKey &&
-    !sessionDraft.isReviewMode
-      ? sessionDraft
-      : activeProf.sessionDrafts[slotKey] || serializeSessionDraft(originDraft);
-
-  if (!targetDraft.backOffProgress || typeof targetDraft.backOffProgress !== "object") {
-    targetDraft.backOffProgress = {};
-  }
-  targetDraft.backOffProgress[exId] = targetReps;
-  activeProf.sessionDrafts[slotKey] = serializeSessionDraft(targetDraft);
-  saveDraftAndQueueCloudSync(appStore);
-
-  if (targetDraft === sessionDraft && activeTab === "workout") {
-    renderActiveTab();
-  } else {
-    updateTopbar();
-  }
 }
 
 function tickLiveWorkoutElapsedUi() {
@@ -458,13 +256,6 @@ function renderActiveTab() {
     if (!sessionDraft) {
       sessionDraft = resolveActiveSessionDraft(profile);
     }
-    if (activeTempoState) {
-      sessionDraft.activeTempoExerciseId = activeTempoState.exId;
-      sessionDraft.tempoStatusText = activeTempoState.statusText;
-    } else {
-      sessionDraft.activeTempoExerciseId = null;
-      sessionDraft.tempoStatusText = "";
-    }
     renderWorkoutView({
       container: viewRoot,
       profile,
@@ -476,11 +267,7 @@ function renderActiveTab() {
         renderActiveTab();
       },
       onShowTimerDock: showTimerDock,
-      onClearTimerDock: clearTimerDock,
-      onToggleGlobalTempo: toggleGlobalTempo,
-      onStopGlobalTempo: stopGlobalTempo,
-      onRecordAutoTimerRound: recordAutoTimerRound,
-      onRecordAutoTimerBackOff: recordAutoTimerBackOff
+      onClearTimerDock: clearTimerDock
     });
     return;
   }
@@ -566,7 +353,6 @@ function initApp() {
       persistDraftToStore(sessionDraft);
     }
     stopActiveTimer();
-    stopGlobalTempo();
     clearTimerDock();
     const curIdx = ids.indexOf(appStore.activeProfileId);
     appStore.activeProfileId = ids[(curIdx + 1) % ids.length];
@@ -605,16 +391,8 @@ function initApp() {
     navigator.serviceWorker.register("./sw.js", { updateViaCache: "none" }).catch(() => {});
   }
 
-  onTempoPacemakerStopped(() => {
-    activeTempoState = null;
-    if (sessionDraft) {
-      sessionDraft.activeTempoExerciseId = null;
-      sessionDraft.tempoStatusText = "";
-    }
-  });
-
   renderActiveTab();
-  resumePersistedRestTimer(showTimerDock, clearTimerDock);
+  resumePersistedRestTimer(showTimerDock, () => clearTimerDock(true));
   setInterval(tickLiveWorkoutElapsedUi, 1000);
 }
 

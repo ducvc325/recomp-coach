@@ -508,8 +508,6 @@ export function reconstructReviewDraftFromLog(profile, day, dayIndex, week, cycl
     selectedJointIssueIds: [
       ...((snap && snap.selectedJointIssueIds) || normLog.jointIssues || [])
     ],
-    activeTempoExerciseId: null,
-    tempoStatusText: "",
     activeCircuitPointer: { round: 0, exIdx: 0 },
     lastReport: null
   };
