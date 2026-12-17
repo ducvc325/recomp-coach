@@ -444,6 +444,12 @@ export function loadAppStore() {
       if (!prof.sessionDrafts || typeof prof.sessionDrafts !== "object") {
         prof.sessionDrafts = {};
       }
+      for (const [dKey, dVal] of Object.entries(prof.sessionDrafts)) {
+        if (!dVal || (!hasDraftActivity(dVal) && !dVal.manualClockStarted)) {
+          delete prof.sessionDrafts[dKey];
+          upgradedAny = true;
+        }
+      }
       if (upgradeProfileBuiltInTemplate(prof)) {
         upgradedAny = true;
       }

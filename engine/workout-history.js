@@ -80,6 +80,7 @@ export function serializeSessionDraft(draft) {
     dayId: draft.dayId,
     startedAt: draft.startedAt || new Date().toISOString(),
     firstActionAt: draft.firstActionAt || null,
+    manualClockStarted: Boolean(draft.manualClockStarted),
     warmupOpen: Boolean(draft.warmupOpen),
     isRetake: Boolean(draft.isRetake),
     exerciseProgress: cloneData(draft.exerciseProgress || {}),

@@ -133,6 +133,7 @@ export function createWorkoutSessionDraft(profile, options = {}) {
     dayId: day.id,
     startedAt: new Date().toISOString(),
     firstActionAt: null,
+    manualClockStarted: false,
     warmupOpen: false,
     isReviewMode: false,
     isRetake: Boolean(options.isRetake),
@@ -155,7 +156,7 @@ export function resolveActiveSessionDraft(profile) {
   const slotKey = buildSlotKey(program.id, currentCycle, currentWeek, day.id);
 
   const saved = profile.sessionDrafts && profile.sessionDrafts[slotKey];
-  if (saved && (hasDraftActivity(saved) || saved.firstActionAt)) {
+  if (saved && (hasDraftActivity(saved) || saved.manualClockStarted)) {
     const fresh = createWorkoutSessionDraft(profile, { isRetake: Boolean(saved.isRetake) });
     for (const ex of day.exercises) {
       const expectedLen = fresh.exerciseProgress[ex.id].length;
@@ -173,7 +174,11 @@ export function resolveActiveSessionDraft(profile) {
       }
     }
     fresh.startedAt = saved.startedAt || fresh.startedAt;
-    fresh.firstActionAt = saved.firstActionAt || null;
+    fresh.manualClockStarted = Boolean(saved.manualClockStarted);
+    fresh.firstActionAt =
+      hasDraftActivity(fresh) || fresh.manualClockStarted
+        ? saved.firstActionAt || null
+        : null;
     fresh.warmupOpen = Boolean(saved.warmupOpen);
     fresh.selectedJointIssueIds = [...(saved.selectedJointIssueIds || [])];
     fresh.activeCircuitPointer = saved.activeCircuitPointer
@@ -236,18 +241,20 @@ function findOtherInProgressDraft(profile, currentSlotKey) {
     return null;
   }
   let best = null;
+  let bestKey = "";
   let bestTime = 0;
   for (const [key, d] of Object.entries(drafts)) {
     if (key === currentSlotKey || !d || d.programId !== program.id) {
       continue;
     }
-    if (!hasDraftActivity(d) && !d.firstActionAt) {
+    if (!hasDraftActivity(d)) {
       continue;
     }
     const t = new Date(d.updatedAt || d.firstActionAt || 0).getTime();
     if (t >= bestTime) {
       bestTime = t;
       best = d;
+      bestKey = key;
     }
   }
   if (!best) {
@@ -257,6 +264,7 @@ function findOtherInProgressDraft(profile, currentSlotKey) {
   const resolvedDayIdx = dayIdx >= 0 ? dayIdx : Math.max(0, Number(best.dayIndex || 0));
   const dayObj = program.days[resolvedDayIdx];
   return {
+    slotKey: bestKey,
     cycle: Math.max(1, Number(best.cycle || 1)),
     week: Math.max(1, Number(best.week || 1)),
     dayIndex: resolvedDayIdx,
@@ -315,9 +323,14 @@ export function renderWorkoutView({
           <div>
             <strong>Đang tập dở buổi khác:</strong> ${escapeHtml(otherActiveDraft.label)} (đã tự lưu các hiệp đã tập).
           </div>
-          <button type="button" class="tool-pill primary" data-action="jump-active-draft" data-cycle="${otherActiveDraft.cycle}" data-week="${otherActiveDraft.week}" data-day-idx="${otherActiveDraft.dayIndex}">
-            Quay về buổi đang tập
-          </button>
+          <div class="row-actions" style="gap:6px;">
+            <button type="button" class="tool-pill primary" data-action="jump-active-draft" data-cycle="${otherActiveDraft.cycle}" data-week="${otherActiveDraft.week}" data-day-idx="${otherActiveDraft.dayIndex}">
+              Quay về buổi đang tập
+            </button>
+            <button type="button" class="tool-pill caution" data-action="discard-other-draft" data-slot-key="${escapeHtml(otherActiveDraft.slotKey)}" title="Xóa bản nháp tập thử của buổi kia">
+              Hủy buổi đó
+            </button>
+          </div>
         </div>
       </div>`
     : "";
@@ -836,10 +849,11 @@ export function renderWorkoutView({
           </span>
           ${
             !isReviewMode && sessionDraft.firstActionAt
-              ? `<span class="badge badge-pass" title="Tổng thời gian buổi tập đang chạy (không thoát khi chuyển tab)">
+              ? `<button type="button" class="tool-pill active" data-action="stop-session-clock" title="Chạm để dừng và tắt đồng hồ đếm giờ buổi tập này">
                   ${ICONS.clock}
                   <span id="live-workout-elapsed">${formatElapsedSince(sessionDraft.firstActionAt)}</span>
-                </span>`
+                  <span>✕</span>
+                </button>`
               : !isReviewMode
               ? `<button type="button" class="tool-pill" data-action="start-session-clock" title="Bấm để bắt đầu tính giờ buổi tập (hoặc tự động chạy ngay khi tích hiệp đầu tiên)">
                   ${ICONS.clock}
@@ -852,6 +866,16 @@ export function renderWorkoutView({
           ${isCircuit ? `<span class="badge badge-info">Circuit 1→2→3</span>` : ""}
         </div>
         <div class="row-actions" style="gap:6px;">
+          ${
+            !isReviewMode &&
+            !sessionDraft.playgroundBackup &&
+            (hasDraftActivity(sessionDraft) || sessionDraft.firstActionAt)
+              ? `<button type="button" class="tool-pill caution" data-action="reset-session-draft" title="Xóa các hiệp bấm thử và đặt lại buổi này về chưa tập">
+                  ${ICONS.rotateCcw}
+                  <span>Reset buổi</span>
+                </button>`
+              : ""
+          }
           <button type="button" class="tool-pill ${sessionDraft.warmupOpen ? "active" : ""}" data-action="toggle-warmup">
             ${ICONS.flame}
             <span>Khởi động</span>
@@ -907,9 +931,7 @@ export function renderWorkoutView({
     if (!isReviewMode) {
       return sessionDraft;
     }
-    const unlocked = createWorkoutSessionDraft(profile, { isRetake: true });
-    unlocked.firstActionAt = new Date().toISOString();
-    return unlocked;
+    return createWorkoutSessionDraft(profile, { isRetake: true });
   };
 
   container.onclick = (e) => {
@@ -933,10 +955,49 @@ export function renderWorkoutView({
 
     if (action === "start-session-clock") {
       unlockAudioAndWakeLock();
-      if (!sessionDraft.firstActionAt) {
-        sessionDraft.firstActionAt = new Date().toISOString();
-      }
+      sessionDraft.firstActionAt = new Date().toISOString();
+      sessionDraft.manualClockStarted = true;
       onUpdateDraft(sessionDraft);
+      return;
+    }
+
+    if (action === "stop-session-clock") {
+      sessionDraft.firstActionAt = null;
+      sessionDraft.manualClockStarted = false;
+      onUpdateDraft(sessionDraft);
+      return;
+    }
+
+    if (action === "reset-session-draft") {
+      if (
+        hasDraftActivity(sessionDraft) &&
+        !window.confirm("Xóa các hiệp đã tích và đặt lại buổi này về trạng thái chưa tập?")
+      ) {
+        return;
+      }
+      stopActiveTimer();
+      onClearTimerDock(false);
+      onMutateProfile((p) => {
+        if (p.sessionDrafts) {
+          delete p.sessionDrafts[slotKey];
+        }
+      }, true);
+      return;
+    }
+
+    if (action === "discard-other-draft") {
+      const targetKey = btn.dataset.slotKey;
+      if (!targetKey) {
+        return;
+      }
+      if (!window.confirm("Hủy bản nháp đang tập dở của buổi kia và đặt lại về chưa tập?")) {
+        return;
+      }
+      onMutateProfile((p) => {
+        if (p.sessionDrafts) {
+          delete p.sessionDrafts[targetKey];
+        }
+      }, false);
       return;
     }
 
@@ -1113,8 +1174,6 @@ export function renderWorkoutView({
           return;
         }
         workingDraft = ensureUnlockedDraft();
-      } else if (!workingDraft.firstActionAt) {
-        workingDraft.firstActionAt = new Date().toISOString();
       }
       const presc = getEffectivePrescription(
         program,
@@ -1210,9 +1269,6 @@ export function renderWorkoutView({
       const ex = day.exercises[exIdx];
       if (!ex) {
         return;
-      }
-      if (!isReviewMode && !sessionDraft.firstActionAt) {
-        sessionDraft.firstActionAt = new Date().toISOString();
       }
       const rawTrans =
         profile.audioSettings && profile.audioSettings.transitionSeconds !== undefined
@@ -1366,9 +1422,6 @@ export function renderWorkoutView({
 
     if (action === "tap-set") {
       unlockAudioAndWakeLock();
-      if (!sessionDraft.firstActionAt) {
-        sessionDraft.firstActionAt = new Date().toISOString();
-      }
       const exId = btn.dataset.exId;
       const exIdx = Number(btn.dataset.exIdx);
       const setIdx = Number(btn.dataset.setIdx);
@@ -1399,7 +1452,14 @@ export function renderWorkoutView({
       }
       sessionDraft.exerciseProgress[exId][setIdx] = nextVal;
 
+      if (nextVal === null && !hasDraftActivity(sessionDraft) && !sessionDraft.manualClockStarted) {
+        sessionDraft.firstActionAt = null;
+      }
+
       if (cur === null && nextVal !== null) {
+        if (!sessionDraft.firstActionAt) {
+          sessionDraft.firstActionAt = new Date().toISOString();
+        }
         const transitionSec = Number(
           (profile.audioSettings && profile.audioSettings.transitionSeconds) || 75
         );
@@ -1468,9 +1528,6 @@ export function renderWorkoutView({
 
     if (action === "tap-backoff") {
       unlockAudioAndWakeLock();
-      if (!sessionDraft.firstActionAt) {
-        sessionDraft.firstActionAt = new Date().toISOString();
-      }
       const exId = btn.dataset.exId;
       const exIdx = Number(btn.dataset.exIdx);
       const ex = day.exercises[exIdx];
@@ -1490,6 +1547,9 @@ export function renderWorkoutView({
       }
       const curBo = sessionDraft.backOffProgress[exId] ?? null;
       if (curBo === null) {
+        if (!sessionDraft.firstActionAt) {
+          sessionDraft.firstActionAt = new Date().toISOString();
+        }
         sessionDraft.backOffProgress[exId] = presc.backOff.reps;
         const transitionSec = Number(
           (profile.audioSettings && profile.audioSettings.transitionSeconds) || 75
@@ -1522,6 +1582,9 @@ export function renderWorkoutView({
           return;
         }
         sessionDraft.backOffProgress[exId] = parsed === 0 ? null : parsed;
+        if (!hasDraftActivity(sessionDraft) && !sessionDraft.manualClockStarted) {
+          sessionDraft.firstActionAt = null;
+        }
       }
       onUpdateDraft(sessionDraft);
       return;

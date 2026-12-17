@@ -54,14 +54,19 @@ function formatMmSs(totalSec) {
 }
 
 function findActiveTimedDraft(profile) {
-  if (sessionDraft && !sessionDraft.isReviewMode && sessionDraft.firstActionAt) {
+  if (
+    sessionDraft &&
+    !sessionDraft.isReviewMode &&
+    sessionDraft.firstActionAt &&
+    (hasDraftActivity(sessionDraft) || sessionDraft.manualClockStarted)
+  ) {
     return sessionDraft;
   }
   const drafts = (profile && profile.sessionDrafts) || {};
   let best = null;
   let bestTime = 0;
   for (const d of Object.values(drafts)) {
-    if (d && d.firstActionAt && hasDraftActivity(d)) {
+    if (d && d.firstActionAt && (hasDraftActivity(d) || d.manualClockStarted)) {
       const t = new Date(d.updatedAt || d.firstActionAt).getTime();
       if (t >= bestTime) {
         bestTime = t;
@@ -221,7 +226,7 @@ function persistDraftToStore(draftObj) {
   if (!activeProf.sessionDrafts || typeof activeProf.sessionDrafts !== "object") {
     activeProf.sessionDrafts = {};
   }
-  if (hasDraftActivity(draftObj) || draftObj.firstActionAt) {
+  if (hasDraftActivity(draftObj) || draftObj.manualClockStarted) {
     activeProf.sessionDrafts[slotKey] = serializeSessionDraft(draftObj);
   } else {
     delete activeProf.sessionDrafts[slotKey];
