@@ -206,6 +206,33 @@ export function playCountdownNumber(digit) {
   }
 }
 
+export function speakFinishCue() {
+  if (
+    typeof window === "undefined" ||
+    !("speechSynthesis" in window) ||
+    typeof SpeechSynthesisUtterance === "undefined"
+  ) {
+    return;
+  }
+  try {
+    const synth = window.speechSynthesis;
+    synth.cancel();
+    const voices = synth.getVoices ? synth.getVoices() : [];
+    const enVoice = voices.find((v) => /^en\b/i.test(v.lang || ""));
+    const utter = new SpeechSynthesisUtterance("Finish");
+    if (enVoice) {
+      utter.voice = enVoice;
+      utter.lang = enVoice.lang;
+    } else {
+      utter.lang = "en-US";
+    }
+    utter.rate = 1.1;
+    utter.pitch = 1.05;
+    utter.volume = 1;
+    synth.speak(utter);
+  } catch {}
+}
+
 export function playMusicalCue(cueType = "complete") {
   const ctx = ensureAudioContextReady();
   if (!ctx) {
@@ -333,6 +360,12 @@ export function startRestCountdown(
       return;
     }
     if (remaining !== lastReportedSec) {
+      if (
+        (!resumedEndsAt || lastReportedSec !== -1) &&
+        (remaining === 3 || remaining === 2 || remaining === 1)
+      ) {
+        playCountdownNumber(remaining);
+      }
       lastReportedSec = remaining;
       onUpdate(
         { mode: "rest", label: titleLabel, remaining, totalSec, round: 1, totalRounds: 1 },
@@ -494,6 +527,181 @@ export function startIntervalWorkoutTimer({
       onUpdate(
         {
           mode: "interval",
+          exerciseId,
+          phase,
+          label: formatLabel(),
+          remaining,
+          totalSec: phaseDurSec,
+          round: startRoundIdx + currentRound,
+          totalRounds: totalShownRounds
+        },
+        controller
+      );
+    }
+  };
+
+  syncSequence();
+  activeVisibilitySyncFn = syncSequence;
+  activeIntervalId = setInterval(syncSequence, 200);
+  return controller;
+}
+
+export function startTimedHoldTimer({
+  exerciseId,
+  startRoundIdx = 0,
+  totalDisplayRounds = 1,
+  rounds = 1,
+  workSec = 20,
+  restSec = 60,
+  unilateral = false,
+  switchSideSec = 10,
+  prepSec = 6,
+  title = "Giữ tĩnh",
+  onRoundWorkComplete,
+  onUpdate,
+  onAllComplete
+}) {
+  stopActiveTimer();
+  unlockAudioAndWakeLock();
+  activeRestSourceId = exerciseId ? `hold::${exerciseId}` : "hold";
+
+  const totalShownRounds = Math.max(1, Number(totalDisplayRounds || startRoundIdx + rounds));
+  const totalRoundsToRun = Math.max(1, Number(rounds || 1));
+  const cleanWorkSec = Math.max(5, Math.round(Number(workSec || 20)));
+  const cleanRestSec = Math.max(0, Math.round(Number(restSec ?? 60)));
+  const cleanSwitchSec = Math.max(5, Math.round(Number(switchSideSec || 10)));
+  const cleanPrepSec = Math.max(4, Math.round(Number(prepSec || 6)));
+  const shortTitle = String(title || "").replace(/\s*\([^)]*\)\s*$/, "").trim() || title;
+
+  let phase = "prep";
+  let currentRound = 1;
+  let phaseDurSec = cleanPrepSec;
+  let phaseEndsAt = Date.now() + phaseDurSec * 1000;
+  let lastReportedSec = -1;
+
+  const formatLabel = () => {
+    const dispRound = startRoundIdx + currentRound;
+    if (phase === "prep") {
+      return `Vào tư thế${unilateral ? " BÊN TRÁI" : ""} · Hiệp ${dispRound}/${totalShownRounds} — ${shortTitle}`;
+    }
+    if (phase === "work_left") {
+      return `GIỮ BÊN TRÁI · Hiệp ${dispRound}/${totalShownRounds} — ${shortTitle}`;
+    }
+    if (phase === "switch_side") {
+      return `ĐỔI SANG BÊN PHẢI · Hiệp ${dispRound}/${totalShownRounds} — ${shortTitle}`;
+    }
+    if (phase === "work_right") {
+      return `GIỮ BÊN PHẢI · Hiệp ${dispRound}/${totalShownRounds} — ${shortTitle}`;
+    }
+    if (phase === "work") {
+      return `ĐANG GIỮ · Hiệp ${dispRound}/${totalShownRounds} — ${shortTitle}`;
+    }
+    return `Nghỉ giữa hiệp · Chờ Hiệp ${dispRound + 1}/${totalShownRounds} — ${shortTitle}`;
+  };
+
+  const advancePhase = () => {
+    cancelSpeechCountdown();
+    if (phase === "prep") {
+      phase = unilateral ? "work_left" : "work";
+      phaseDurSec = cleanWorkSec;
+      phaseEndsAt = Date.now() + phaseDurSec * 1000;
+      playMusicalCue("start_work");
+      return false;
+    }
+    if (phase === "work_left") {
+      phase = "switch_side";
+      phaseDurSec = cleanSwitchSec;
+      phaseEndsAt = Date.now() + phaseDurSec * 1000;
+      playMusicalCue("rest_start");
+      speakFinishCue();
+      return false;
+    }
+    if (phase === "switch_side") {
+      phase = "work_right";
+      phaseDurSec = cleanWorkSec;
+      phaseEndsAt = Date.now() + phaseDurSec * 1000;
+      playMusicalCue("start_work");
+      return false;
+    }
+    if (phase === "work" || phase === "work_right") {
+      if (onRoundWorkComplete) {
+        onRoundWorkComplete(startRoundIdx + currentRound - 1, cleanWorkSec);
+      }
+      if (currentRound >= totalRoundsToRun) {
+        stopActiveTimer();
+        playMusicalCue("complete");
+        speakFinishCue();
+        if (onAllComplete) {
+          onAllComplete();
+        }
+        return true;
+      }
+      if (cleanRestSec > 0) {
+        phase = "rest";
+        phaseDurSec = cleanRestSec;
+        phaseEndsAt = Date.now() + phaseDurSec * 1000;
+        playMusicalCue("rest_start");
+        speakFinishCue();
+      } else {
+        currentRound += 1;
+        phase = "prep";
+        phaseDurSec = cleanPrepSec;
+        phaseEndsAt = Date.now() + phaseDurSec * 1000;
+        playMusicalCue("rest_start");
+        speakFinishCue();
+      }
+      return false;
+    }
+    if (phase === "rest") {
+      currentRound += 1;
+      phase = "prep";
+      phaseDurSec = cleanPrepSec;
+      phaseEndsAt = Date.now() + phaseDurSec * 1000;
+      playMusicalCue("complete");
+      return false;
+    }
+    return false;
+  };
+
+  let syncSequence = null;
+  const controller = {
+    adjust(deltaSec) {
+      phaseEndsAt = Math.max(Date.now() + 1000, phaseEndsAt + deltaSec * 1000);
+      const nextRem = Math.max(1, Math.ceil((phaseEndsAt - Date.now()) / 1000));
+      phaseDurSec = Math.max(phaseDurSec, nextRem);
+      lastReportedSec = -1;
+      if (syncSequence) {
+        syncSequence();
+      }
+    },
+    skipPhase() {
+      phaseEndsAt = Date.now();
+      lastReportedSec = -1;
+      if (syncSequence) {
+        syncSequence();
+      }
+    }
+  };
+
+  syncSequence = () => {
+    const now = Date.now();
+    let transitioned = false;
+    while (now >= phaseEndsAt) {
+      transitioned = true;
+      const done = advancePhase();
+      if (done) {
+        return;
+      }
+    }
+    const remaining = Math.max(1, Math.ceil((phaseEndsAt - Date.now()) / 1000));
+    if (transitioned || remaining !== lastReportedSec) {
+      if (!transitioned && (remaining === 3 || remaining === 2 || remaining === 1)) {
+        playCountdownNumber(remaining);
+      }
+      lastReportedSec = remaining;
+      onUpdate(
+        {
+          mode: "hold",
           exerciseId,
           phase,
           label: formatLabel(),

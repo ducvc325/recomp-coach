@@ -596,6 +596,12 @@ input[type="number"],
   flex-shrink: 0;
 }
 
+.ex-quick-tools.stacked {
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 5px;
+}
+
 .tool-pill {
   min-height: 30px;
   padding: 4px 10px;

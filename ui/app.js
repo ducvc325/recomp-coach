@@ -234,7 +234,7 @@ function persistDraftToStore(draftObj) {
   saveDraftAndQueueCloudSync(appStore);
 }
 
-function recordIntervalRound({ originDraft, exId, roundZeroIdx }) {
+function recordIntervalRound({ originDraft, exId, roundZeroIdx, completedValue = 1 }) {
   const activeProf = getActiveProfile(appStore);
   if (!activeProf || !originDraft) {
     return;
@@ -266,7 +266,7 @@ function recordIntervalRound({ originDraft, exId, roundZeroIdx }) {
   if (!Array.isArray(targetDraft.exerciseProgress[exId])) {
     targetDraft.exerciseProgress[exId] = [];
   }
-  targetDraft.exerciseProgress[exId][roundZeroIdx] = 1;
+  targetDraft.exerciseProgress[exId][roundZeroIdx] = Number(completedValue || 1);
   activeProf.sessionDrafts[slotKey] = serializeSessionDraft(targetDraft);
   saveDraftAndQueueCloudSync(appStore);
 
