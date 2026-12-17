@@ -1,7 +1,7 @@
 export const PROGRAM_TEMPLATES = [
   {
     id: "recomp_v8_male_39",
-    templateVersion: 20,
+    templateVersion: 21,
     name: "Recomp & Ring Skills V8 (Nam 39+ — Bản chuẩn cá nhân)",
     audience: "Nam 39 tuổi | 170cm - 70kg | Giáo viên | Tăng cơ giảm mỡ, Ring Skills & Bảo vệ cột sống",
     cycleWeeks: 4,
@@ -20,7 +20,7 @@ export const PROGRAM_TEMPLATES = [
         id: "v8_d1",
         name: "Thứ 2: Upper A — Sức Mạnh Kéo & Ring Đẩy",
         workoutStyle: "straight",
-        estimatedMinutes: 55,
+        estimatedMinutes: 60,
         exercises: [
           {
             id: "v8_wpu",
@@ -141,19 +141,19 @@ export const PROGRAM_TEMPLATES = [
           },
           {
             id: "v8_jr1",
-            name: "Nhảy Dây Ngắt Quãng (6 phút)",
+            name: "Nhảy Dây Ngắt Quãng (10 phút)",
             equipment: "jump_rope",
             trackingType: "interval",
-            sets: 6,
+            sets: 5,
             reps: 1,
-            workSec: 30,
+            workSec: 90,
             restSec: 30,
             weight: 0,
             tempo: "Nhịp đều",
             targetRir: 2,
             jointTags: ["jump_rope"],
             cues: [
-              "30 giây nhảy - 30 giây nghỉ tự động chuyển vòng. Quay dây bằng cổ tay, tiếp đất êm bằng nửa trước bàn chân."
+              "5 hiệp × 2 phút (90 giây nhảy đều - 30 giây nghỉ). Quay dây bằng cổ tay, tiếp đất êm bằng nửa trước bàn chân."
             ]
           }
         ]
@@ -502,7 +502,7 @@ export const PROGRAM_TEMPLATES = [
         id: "v8_d5",
         name: "Thứ 6: Upper Mix — EMOM Volume, Pump & Đốt Mỡ",
         workoutStyle: "straight",
-        estimatedMinutes: 45,
+        estimatedMinutes: 50,
         exercises: [
           {
             id: "v8_emom",
@@ -597,28 +597,28 @@ export const PROGRAM_TEMPLATES = [
           },
           {
             id: "v8_jr2",
-            name: "Nhảy Dây Đốt Mỡ Cuối Buổi (7 phút)",
+            name: "Nhảy Dây Đốt Mỡ Cuối Buổi (12 phút)",
             equipment: "jump_rope",
             trackingType: "interval",
-            sets: 7,
+            sets: 6,
             reps: 1,
-            workSec: 35,
-            restSec: 25,
+            workSec: 90,
+            restSec: 30,
             weight: 0,
             tempo: "Nhanh vừa",
             targetRir: 1,
             jointTags: ["jump_rope"],
             cues: [
-              "35 giây nhảy - 25 giây nghỉ tự động chuyển hiệp."
+              "6 hiệp × 2 phút (90 giây nhảy nhịp nhanh vừa - 30 giây nghỉ) đẩy tiêu hao calo cuối buổi."
             ]
           }
         ]
       },
       {
         id: "v8_d6",
-        name: "Thứ 7: Nghỉ Chủ Động (~20p: Wall Handstand, Prehab & ~100 kcal)",
+        name: "Thứ 7: Nghỉ Chủ Động (~28p: Wall Handstand, Prehab & ~170 kcal)",
         workoutStyle: "straight",
-        estimatedMinutes: 22,
+        estimatedMinutes: 28,
         exercises: [
           {
             id: "v8_hs",
@@ -684,19 +684,19 @@ export const PROGRAM_TEMPLATES = [
           },
           {
             id: "v8_jr3",
-            name: "Nhảy Dây Phục Hồi (~100 kcal / 9 phút)",
+            name: "Nhảy Dây Phục Hồi (~170 kcal / 15 phút)",
             equipment: "jump_rope",
             trackingType: "interval",
-            sets: 9,
+            sets: 6,
             reps: 1,
-            workSec: 40,
-            restSec: 20,
+            workSec: 120,
+            restSec: 30,
             weight: 0,
             tempo: "Nhẹ nhàng",
             targetRir: 2,
             jointTags: ["jump_rope"],
             cues: [
-              "40 giây nhảy nhẹ - 20 giây nghỉ tự động, kích thích tuần hoàn máu phục hồi."
+              "6 hiệp × 2 phút nhảy nhẹ Zone 2 - 30 giây nghỉ (tổng 15 phút), đốt mỡ êm khớp và kích thích tuần hoàn máu phục hồi."
             ]
           }
         ]

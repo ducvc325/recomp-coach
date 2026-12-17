@@ -219,6 +219,41 @@ export function upgradeProfileBuiltInTemplate(profile) {
     }
   }
 
+  if (tpl.id === "recomp_v8_male_39" && curVer < 21) {
+    const d1 = profile.activeProgram.days.find((d) => d.id === "v8_d1");
+    const tplD1 = tpl.days.find((d) => d.id === "v8_d1");
+    if (d1 && tplD1) {
+      d1.estimatedMinutes = tplD1.estimatedMinutes;
+    }
+    const d5 = profile.activeProgram.days.find((d) => d.id === "v8_d5");
+    const tplD5 = tpl.days.find((d) => d.id === "v8_d5");
+    if (d5 && tplD5) {
+      d5.estimatedMinutes = tplD5.estimatedMinutes;
+    }
+    const d6 = profile.activeProgram.days.find((d) => d.id === "v8_d6");
+    const tplD6 = tpl.days.find((d) => d.id === "v8_d6");
+    if (d6 && tplD6) {
+      d6.estimatedMinutes = tplD6.estimatedMinutes;
+      if (d6.name === "Thứ 7: Nghỉ Chủ Động (~20p: Wall Handstand, Prehab & ~100 kcal)") {
+        d6.name = tplD6.name;
+      }
+    }
+    const jrSpecs = {
+      v8_jr1: { workSec: 90, restSec: 30, oldRest: 30 },
+      v8_jr2: { workSec: 90, restSec: 30, oldRest: 25 },
+      v8_jr3: { workSec: 120, restSec: 30, oldRest: 20 }
+    };
+    for (const [jrId, spec] of Object.entries(jrSpecs)) {
+      const st = profile.exerciseStates[jrId];
+      if (st) {
+        st.workSec = spec.workSec;
+        if (!st.restSec || st.restSec === spec.oldRest) {
+          st.restSec = spec.restSec;
+        }
+      }
+    }
+  }
+
   for (let dayIdx = 0; dayIdx < tpl.days.length; dayIdx += 1) {
     const tplDay = tpl.days[dayIdx];
     let targetDay = profile.activeProgram.days.find((d) => d.id === tplDay.id);
@@ -263,6 +298,9 @@ export function upgradeProfileBuiltInTemplate(profile) {
       targetEx.sets = tplEx.sets;
       targetEx.minReps = tplEx.minReps;
       targetEx.maxReps = tplEx.maxReps;
+      if (tplEx.workSec !== undefined) {
+        targetEx.workSec = tplEx.workSec;
+      }
       if (tplEx.maxWorkSec !== undefined) {
         targetEx.maxWorkSec = tplEx.maxWorkSec;
       }
