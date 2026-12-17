@@ -254,6 +254,33 @@ export function upgradeProfileBuiltInTemplate(profile) {
     }
   }
 
+  if (tpl.id === "recomp_v8_male_39" && curVer < 22) {
+    const restMigrations = {
+      v8_rpu: { oldRest: 150, newRest: 120 },
+      v8_rfp: { oldRest: 90, newRest: 60 },
+      v8_calf: { oldRest: 90, newRest: 75 },
+      v8_dip: { oldRest: 120, newRest: 150 },
+      v8_hkr: { oldRest: 90, newRest: 75 },
+      v8_goblet: { oldRest: 120, newRest: 150 },
+      v8_slbridge: { oldRest: 75, newRest: 60 },
+      v8_diamond: { oldRest: 90, newRest: 120 },
+      v8_hs: { oldRest: 75, newRest: 90 }
+    };
+    for (const [exId, spec] of Object.entries(restMigrations)) {
+      const st = profile.exerciseStates[exId];
+      if (st && (st.stageIndex || 0) === 0 && st.restSec === spec.oldRest) {
+        st.restSec = spec.newRest;
+      }
+    }
+  }
+
+  if (tpl.id === "male_home_foundation" && curVer < 3) {
+    const stBridge = profile.exerciseStates.mhf_bridge;
+    if (stBridge && (stBridge.stageIndex || 0) === 0 && stBridge.restSec === 75) {
+      stBridge.restSec = 60;
+    }
+  }
+
   for (let dayIdx = 0; dayIdx < tpl.days.length; dayIdx += 1) {
     const tplDay = tpl.days[dayIdx];
     let targetDay = profile.activeProgram.days.find((d) => d.id === tplDay.id);
@@ -307,6 +334,9 @@ export function upgradeProfileBuiltInTemplate(profile) {
       targetEx.stepKg = tplEx.stepKg;
       targetEx.maxSafeWeight = tplEx.maxSafeWeight;
       targetEx.restSec = tplEx.restSec;
+      if (tplEx.transitionSec !== undefined) {
+        targetEx.transitionSec = tplEx.transitionSec;
+      }
       targetEx.confirmNeeded = tplEx.confirmNeeded;
       if (tplEx.skillTreeId !== undefined) {
         targetEx.skillTreeId = tplEx.skillTreeId;
@@ -326,9 +356,6 @@ export function upgradeProfileBuiltInTemplate(profile) {
         }
         if (tplEx.backOff && !st.backOffReps) {
           st.backOffReps = Number(tplEx.backOff.reps || 10);
-        }
-        if ((st.stageIndex || 0) === 0 && tplEx.id === "v8_diamond" && st.restSec < 90) {
-          st.restSec = 90;
         }
       }
     }

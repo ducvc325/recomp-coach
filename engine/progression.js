@@ -25,6 +25,54 @@ export function isDeloadWeekActive(program, currentWeek) {
   );
 }
 
+export function resolveTransitionRestSec(day, exercise, nextExercise, savedState, audioSettings) {
+  if (!nextExercise) {
+    return 0;
+  }
+  if (day && day.workoutStyle === "circuit") {
+    return 15;
+  }
+  if (savedState && savedState.transitionSec !== undefined && savedState.transitionSec !== null) {
+    return Math.max(0, Number(savedState.transitionSec));
+  }
+  if (exercise && exercise.transitionSec !== undefined && exercise.transitionSec !== null) {
+    return Math.max(0, Number(exercise.transitionSec));
+  }
+  if (Number(exercise && exercise.targetRir) >= 3 && Number(nextExercise.targetRir) >= 3) {
+    return 25;
+  }
+  if (exercise && exercise.trackingType === "emom") {
+    return 120;
+  }
+  const curTags = Array.isArray(exercise && exercise.jointTags) ? exercise.jointTags : [];
+  const nextTags = Array.isArray(nextExercise.jointTags) ? nextExercise.jointTags : [];
+  const curLower = curTags.includes("squat") || curTags.includes("hinge");
+  const nextLower = nextTags.includes("squat") || nextTags.includes("hinge");
+  if (curLower && nextLower) {
+    return 150;
+  }
+  const curRest = Number((savedState && savedState.restSec) ?? (exercise && exercise.restSec) ?? 60);
+  const nextRest = Number(nextExercise.restSec ?? 60);
+  const nextIsCardioOrCore =
+    nextExercise.equipment === "jump_rope" ||
+    nextExercise.trackingType === "interval" ||
+    nextRest <= 75;
+  if (curRest >= 150 || (exercise && exercise.backOff)) {
+    return nextRest >= 120 ? 120 : 75;
+  }
+  if (curRest >= 120 && nextRest >= 120) {
+    return 90;
+  }
+  if (nextIsCardioOrCore) {
+    return curRest >= 120 ? 60 : 45;
+  }
+  const fallback =
+    audioSettings && audioSettings.transitionSeconds !== undefined
+      ? Number(audioSettings.transitionSeconds)
+      : 75;
+  return fallback > 0 ? fallback : 75;
+}
+
 export function describeNextProgressionRule(
   program,
   day,

@@ -110,7 +110,7 @@ export function renderSettingsView({
             </select>
           </div>
           <div class="field">
-            <label class="field-label" for="inp-trans-sec">Giây nghỉ chuyển sang bài mới</label>
+            <label class="field-label" for="inp-trans-sec">Giây nghỉ chuyển bài mặc định (cho bài tự thêm)</label>
             <input id="inp-trans-sec" type="number" min="0" max="300" value="${audio.transitionSeconds ?? 75}" />
           </div>
         </div>

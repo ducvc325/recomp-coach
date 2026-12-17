@@ -12,7 +12,8 @@ import {
   createInitialExerciseState,
   evaluateExerciseProgression,
   getEffectivePrescription,
-  isDeloadWeekActive
+  isDeloadWeekActive,
+  resolveTransitionRestSec
 } from "../engine/progression.js";
 import {
   buildSlotKey,
@@ -663,17 +664,24 @@ export function renderWorkoutView({
       const isIntervalCardio =
         ex.equipment === "jump_rope" || ex.trackingType === "interval";
       const isTimedHold = ex.trackingType === "timed_hold";
-      const rawTransSec =
-        profile.audioSettings && profile.audioSettings.transitionSeconds !== undefined
-          ? Number(profile.audioSettings.transitionSeconds)
-          : 75;
-      const transitionRestSec = rawTransSec > 0 ? rawTransSec : 75;
+      const isLastExOfDay = exIdx === day.exercises.length - 1;
+      const nextExInDay = !isLastExOfDay ? day.exercises[exIdx + 1] : null;
+      const transitionRestSec = resolveTransitionRestSec(
+        day,
+        ex,
+        nextExInDay,
+        profile.exerciseStates[ex.id],
+        profile.audioSettings
+      );
       const transitionSourceId = `transition::${ex.id}`;
       const isTransitionRunning = getActiveRestSourceId() === transitionSourceId;
-      const transitionBtnHtml = `<button type="button" class="tool-pill ${isTransitionRunning ? "caution" : ""}" data-action="start-transition-rest" data-ex-id="${ex.id}" title="Đếm thời gian nghỉ khi chuyển sang bài tập mới">
-          ${isTransitionRunning ? ICONS.stop : ICONS.clock}
-          <span>${isTransitionRunning ? "Dừng nghỉ" : `Nghỉ chuyển ${formatRestCompact(transitionRestSec)}`}</span>
-        </button>`;
+      const transitionBtnHtml =
+        !isLastExOfDay && transitionRestSec > 0
+          ? `<button type="button" class="tool-pill ${isTransitionRunning ? "caution" : ""}" data-action="start-transition-rest" data-ex-id="${ex.id}" title="Nghỉ chuyển sang bài ${escapeHtml(nextExInDay.name)}">
+              ${isTransitionRunning ? ICONS.stop : ICONS.clock}
+              <span>${isTransitionRunning ? "Dừng nghỉ" : `Nghỉ chuyển ${formatRestCompact(transitionRestSec)}`}</span>
+            </button>`
+          : "";
       const jrSourceId = `jumprope::${ex.id}`;
       const isJrRunning = getActiveRestSourceId() === jrSourceId;
       const jrBtnHtml = `<button type="button" class="tool-pill ${isJrRunning ? "caution" : "primary"}" data-action="start-jump-rope-timer" data-ex-id="${ex.id}" title="Tự động đếm xen kẽ hiệp nhảy và nghỉ (kèm đếm ngược 3-2-1)">
@@ -691,18 +699,17 @@ export function renderWorkoutView({
           ${isHoldRunning ? ICONS.stop : ICONS.play}
           <span>${holdBtnLabel}</span>
         </button>`;
-      const isLastExOfDay = exIdx === day.exercises.length - 1;
       let quickActionBtn = transitionBtnHtml;
       let stackQuickTools = false;
       if (isIntervalCardio) {
-        if (!isLastExOfDay) {
+        if (transitionBtnHtml) {
           quickActionBtn = `${jrBtnHtml}${transitionBtnHtml}`;
           stackQuickTools = true;
         } else {
           quickActionBtn = jrBtnHtml;
         }
       } else if (isTimedHold) {
-        if (!isLastExOfDay) {
+        if (transitionBtnHtml) {
           quickActionBtn = `${holdBtnHtml}${transitionBtnHtml}`;
           stackQuickTools = true;
         } else {
@@ -770,9 +777,13 @@ export function renderWorkoutView({
               ${restSpecHtml}
             </div>
           </div>
-          <div class="ex-quick-tools ${stackQuickTools ? "stacked" : ""}">
-            ${quickActionBtn}
-          </div>
+          ${
+            quickActionBtn
+              ? `<div class="ex-quick-tools ${stackQuickTools ? "stacked" : ""}">
+                  ${quickActionBtn}
+                </div>`
+              : ""
+          }
         </div>
         ${loadingHint ? `<div class="plate-hint">${escapeHtml(loadingHint)}</div>` : ""}
         ${presc.activeCue ? `<p class="ex-cue">${escapeHtml(presc.activeCue)}</p>` : ""}
@@ -1400,19 +1411,15 @@ export function renderWorkoutView({
       if (!ex) {
         return;
       }
-      const rawTrans =
-        profile.audioSettings && profile.audioSettings.transitionSeconds !== undefined
-          ? Number(profile.audioSettings.transitionSeconds)
-          : 75;
-      const transSec = rawTrans > 0 ? rawTrans : 75;
-      const nextEx =
-        day.exercises[exIdx + 1] ||
-        day.exercises.find(
-          (item, idx) =>
-            idx !== exIdx &&
-            (sessionDraft.exerciseProgress[item.id] || []).some((v) => v === null)
-        ) ||
-        null;
+      const nextEx = day.exercises[exIdx + 1] || null;
+      const transSec =
+        resolveTransitionRestSec(
+          day,
+          ex,
+          nextEx,
+          profile.exerciseStates[ex.id],
+          profile.audioSettings
+        ) || 60;
       const dockLabel = nextEx
         ? `Nghỉ chuyển bài → ${nextEx.name}`
         : `Nghỉ chuyển bài · ${ex.name}`;
