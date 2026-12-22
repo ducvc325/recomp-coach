@@ -662,31 +662,43 @@ export function renderWorkoutView({
         : "";
 
       const isIntervalCardio =
-        ex.equipment === "jump_rope" || ex.trackingType === "interval";
+        ex.equipment === "jump_rope" ||
+        ex.trackingType === "interval" ||
+        /nhảy\s*dây|jump\s*rope/i.test(ex.name || "");
       const isTimedHold = ex.trackingType === "timed_hold";
-      const isLastExOfDay = exIdx === day.exercises.length - 1;
-      const nextExInDay = !isLastExOfDay ? day.exercises[exIdx + 1] : null;
-      const transitionRestSec = resolveTransitionRestSec(
-        day,
-        ex,
-        nextExInDay,
-        profile.exerciseStates[ex.id],
-        profile.audioSettings
-      );
+      const isFirstExOfDay = exIdx === 0;
+      const prevExInDay = !isFirstExOfDay ? day.exercises[exIdx - 1] : null;
+      const transitionRestSec = prevExInDay
+        ? resolveTransitionRestSec(
+            day,
+            prevExInDay,
+            ex,
+            profile.exerciseStates[prevExInDay.id],
+            profile.audioSettings
+          )
+        : 0;
       const transitionSourceId = `transition::${ex.id}`;
       const isTransitionRunning = getActiveRestSourceId() === transitionSourceId;
       const transitionBtnHtml =
-        !isLastExOfDay && transitionRestSec > 0
-          ? `<button type="button" class="tool-pill ${isTransitionRunning ? "caution" : ""}" data-action="start-transition-rest" data-ex-id="${ex.id}" title="Nghỉ chuyển sang bài ${escapeHtml(nextExInDay.name)}">
+        !isFirstExOfDay && transitionRestSec > 0
+          ? `<button type="button" class="tool-pill ${isTransitionRunning ? "caution" : ""}" data-action="start-transition-rest" data-ex-id="${ex.id}" title="Nghỉ chuyển từ ${escapeHtml(prevExInDay.name)} sang ${escapeHtml(ex.name)}">
               ${isTransitionRunning ? ICONS.stop : ICONS.clock}
               <span>${isTransitionRunning ? "Dừng nghỉ" : `Nghỉ chuyển ${formatRestCompact(transitionRestSec)}`}</span>
             </button>`
           : "";
       const jrSourceId = `jumprope::${ex.id}`;
       const isJrRunning = getActiveRestSourceId() === jrSourceId;
-      const jrBtnHtml = `<button type="button" class="tool-pill ${isJrRunning ? "caution" : "primary"}" data-action="start-jump-rope-timer" data-ex-id="${ex.id}" title="Tự động đếm xen kẽ hiệp nhảy và nghỉ (kèm đếm ngược 3-2-1)">
+      const jrWorkSec = Number(ex.workSec || presc.workSec || 60);
+      const jrRestSec = Number(presc.restSec ?? ex.restSec ?? 30);
+      const jrTotalSec = presc.sets * (jrWorkSec + jrRestSec);
+      const jrBtnLabel = isJrRunning
+        ? "Dừng đếm"
+        : jrTotalSec >= 60
+        ? `Đếm bài ${Math.round(jrTotalSec / 60)}p`
+        : "Đếm bài";
+      const jrBtnHtml = `<button type="button" class="tool-pill ${isJrRunning ? "caution" : "primary"}" data-action="start-jump-rope-timer" data-ex-id="${ex.id}" title="Tự động đếm thời gian bài nhảy dây xen kẽ nghỉ (kèm đếm ngược 3-2-1)">
           ${isJrRunning ? ICONS.stop : ICONS.play}
-          <span>${isJrRunning ? "Dừng đếm" : "Đếm bài"}</span>
+          <span>${jrBtnLabel}</span>
         </button>`;
       const holdSourceId = `hold::${ex.id}`;
       const isHoldRunning = getActiveRestSourceId() === holdSourceId;
@@ -1411,18 +1423,19 @@ export function renderWorkoutView({
       if (!ex) {
         return;
       }
-      const nextEx = day.exercises[exIdx + 1] || null;
+      const prevEx = exIdx > 0 ? day.exercises[exIdx - 1] : null;
+      if (!prevEx) {
+        return;
+      }
       const transSec =
         resolveTransitionRestSec(
           day,
+          prevEx,
           ex,
-          nextEx,
-          profile.exerciseStates[ex.id],
+          profile.exerciseStates[prevEx.id],
           profile.audioSettings
         ) || 60;
-      const dockLabel = nextEx
-        ? `Nghỉ chuyển bài → ${nextEx.name}`
-        : `Nghỉ chuyển bài · ${ex.name}`;
+      const dockLabel = `Nghỉ chuyển bài → ${ex.name}`;
       startRestCountdown(
         transSec,
         dockLabel,

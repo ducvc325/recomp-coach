@@ -386,6 +386,7 @@ function openExerciseEditorModal({ slot, existing, onSave }) {
               <option value="dumbbell_pair_total" ${ex.equipment === "dumbbell_pair_total" ? "selected" : ""}>2 Tạ đơn + Balo (Ghi TỔNG kg)</option>
               <option value="dumbbell_single" ${ex.equipment === "dumbbell_single" || ex.equipment === "kettlebell_or_single_db" ? "selected" : ""}>1 Tạ đơn / Tạ ấm Kettlebell</option>
               <option value="band" ${ex.equipment === "band" || ex.equipment === "miniband" ? "selected" : ""}>Dây kháng lực / Miniband</option>
+              <option value="jump_rope" ${ex.equipment === "jump_rope" ? "selected" : ""}>Dây nhảy (Jump Rope)</option>
             </select>
           </div>
         </div>
